@@ -5,8 +5,6 @@ services:
       - "8000:8000"
     volumes:
       - ./backend:/app
-      - ./sn_vul_app_vul_entry_cleaned.json:/app/sn_vul_app_vul_entry_cleaned.json
-      - ./countermeasures.json:/app/countermeasures.json
 
   frontend:
     build: ./frontend

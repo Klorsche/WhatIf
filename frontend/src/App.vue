@@ -39,6 +39,7 @@ const triageAnswers = ref({})
 // State: Active Countermeasures
 const activeCMs = ref({})
 const cmFilterType = ref('ALL') // 'ALL', 'PREVENTIVE', 'DETECTIVE'
+const showAllCountermeasures = ref(false)
 
 // State: Calculation Output
 const currentRisk = ref(null)
@@ -123,22 +124,64 @@ const customVector = computed(() => {
   return `CVSS:3.1/AV:${baseMetrics.value.AV}/AC:${baseMetrics.value.AC}/PR:${baseMetrics.value.PR}/UI:${baseMetrics.value.UI}/S:${baseMetrics.value.S}/C:${baseMetrics.value.C}/I:${baseMetrics.value.I}/A:${baseMetrics.value.A}`
 })
 
-// Detect Vulnerability Family for targeted technical questions
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+// Word-boundary match for all single alphanumeric/hyphenated tokens to prevent substring false positives,
+// substring match for multi-word phrases or symbol-prefixed tokens (e.g. ".ht files").
+const matchesKeyword = (haystack, keyword) => {
+  const kw = (keyword || '').trim().toLowerCase()
+  if (!kw) return false
+  if (!/\s/.test(kw) && /^[a-z0-9][a-z0-9-]*$/i.test(kw)) {
+    return new RegExp(`(?<![a-z0-9])${escapeRegex(kw)}(?![a-z0-9])`, 'i').test(haystack)
+  }
+  return haystack.includes(kw)
+}
+
+const isValidCweCode = (cwe) => typeof cwe === 'string' && /^CWE-\d+$/i.test(cwe.trim())
+
+const PASS2_AMBIGUOUS_KEYWORDS = new Set(['password', 'credential', 'credentials'])
+const STORAGE_OR_UPLOAD_TITLE_RE = /\b(secrets?|storage|plain\s*text|plaintext|encryption|upload(?:ed)?|file\s+types?)\b/i
+
+// Detect Vulnerability Family for targeted technical questions (data-driven from technical_triage_questions.json)
+// Two-pass priority matching:
+// Pass 1 (high precision): match against valid CWE + vulnerability title.
+// Pass 2 (fallback): match against threat cleaned of parenthetical examples, excluding ambiguous keywords.
 const detectedFamily = computed(() => {
   if (!selectedVuln.value || typeof selectedVuln.value === 'string') return 'generic'
-  const text = [
-    selectedVuln.value.name || '',
-    selectedVuln.value.threat || '',
-    selectedVuln.value.cwe_id || '',
-    selectedVuln.value.domain || '',
-    selectedVuln.value.root_cause || ''
-  ].join(' ').toLowerCase()
+  const families = technicalQuestionsData.value?.families
+  if (!families) return 'generic'
 
-  if (text.includes('xss') || text.includes('cross-site') || text.includes('scripting')) return 'xss'
-  if (text.includes('sql') || text.includes('database injection')) return 'sqli'
-  if (text.includes('ssrf') || text.includes('request forgery')) return 'ssrf'
-  if (text.includes('auth') || text.includes('password') || text.includes('brute') || text.includes('credential') || text.includes('jwt') || text.includes('session')) return 'auth_session'
-  if (text.includes('cloud') || text.includes('s3') || text.includes('bucket') || text.includes('iam') || text.includes('azure') || text.includes('aws')) return 'cloud_misconfig'
+  const vulnCwe = isValidCweCode(selectedVuln.value.cwe_id) ? selectedVuln.value.cwe_id.trim().toLowerCase() : ''
+  const vulnTitle = (selectedVuln.value.name || '').toLowerCase()
+  const pass1Text = [vulnCwe, vulnTitle].filter(Boolean).join(' ')
+
+  for (const [famKey, fam] of Object.entries(families)) {
+    if (famKey === 'generic') continue
+    const kws = fam.match_keywords || []
+    if (kws.some(kw => matchesKeyword(pass1Text, kw))) {
+      return famKey
+    }
+  }
+
+  const cleanedThreat = (selectedVuln.value.threat || '')
+    .replace(/\(\s*(?:e\.g\.|es\.|for example|ad es\.)[^)]*\)/gi, ' ')
+    .toLowerCase()
+
+  if (!cleanedThreat.trim()) return 'generic'
+
+  const isStorageOrUploadTitle = STORAGE_OR_UPLOAD_TITLE_RE.test(vulnTitle)
+
+  for (const [famKey, fam] of Object.entries(families)) {
+    if (famKey === 'generic') continue
+    if (famKey === 'auth_session' && isStorageOrUploadTitle) continue
+    const kws = (fam.match_keywords || []).filter(
+      kw => !PASS2_AMBIGUOUS_KEYWORDS.has((kw || '').trim().toLowerCase())
+    )
+    if (kws.some(kw => matchesKeyword(cleanedThreat, kw))) {
+      return famKey
+    }
+  }
+
   return 'generic'
 })
 
@@ -156,64 +199,57 @@ const activeFamilyName = computed(() => {
   return fam ? fam.name : 'Generale'
 })
 
-// Strictly filtered pertinent countermeasures (NO blanket domain dumping!)
-const pertinentCountermeasures = computed(() => {
+// Data-driven pertinent countermeasures matching (real CWE-xxx + match_keywords from countermeasures.json)
+const matchedCountermeasures = computed(() => {
   if (!selectedVuln.value || typeof selectedVuln.value === 'string') return []
-  
+
+  const vulnCwe = isValidCweCode(selectedVuln.value.cwe_id) ? selectedVuln.value.cwe_id.trim().toUpperCase() : ''
   const text = [
     selectedVuln.value.name || '',
-    selectedVuln.value.threat || '',
-    selectedVuln.value.cwe_id || '',
-    selectedVuln.value.domain || '',
-    selectedVuln.value.root_cause || ''
+    selectedVuln.value.threat || ''
   ].join(' ').toLowerCase()
 
-  const list = countermeasures.value.filter(cm => {
-    // 1. Detective universal controls always available
-    if (cm.cwe_affinity && cm.cwe_affinity.includes('All')) return true
+  return countermeasures.value.filter(cm => {
+    const affs = cm.cwe_affinity || []
+    // 1. Universal controls (e.g. Detective SIEM)
+    if (affs.some(a => a.trim().toLowerCase() === 'all')) return true
 
-    // 2. Exact affinity match on CWE ID or specific vulnerability tags
-    const affs = (cm.cwe_affinity || []).map(a => a.toLowerCase())
-    
-    // XSS
-    if ((text.includes('xss') || text.includes('cross-site') || text.includes('scripting')) && 
-        affs.some(a => ['xss', 'cwe-79', 'data injection'].includes(a))) {
-      return true
-    }
-    // SQL / NoSQL Injection
-    if ((text.includes('sql') || text.includes('injection')) && 
-        affs.some(a => ['sql injection', 'nosql injection', 'injection', 'cwe-89', 'cwe-943'].includes(a))) {
-      return true
-    }
-    // SSRF
-    if ((text.includes('ssrf') || text.includes('request forgery')) && 
-        affs.some(a => ['ssrf', 'cwe-918', 'lateral movement'].includes(a))) {
-      return true
-    }
-    // Authentication / Brute force / Credential Stuffing
-    if ((text.includes('auth') || text.includes('password') || text.includes('credential') || text.includes('brute') || text.includes('session')) && 
-        affs.some(a => ['broken authentication', 'credential stuffing', 'brute force', 'cwe-287', 'cwe-307'].includes(a))) {
-      return true
-    }
-    // Cloud Misconfigurations / Buckets / Storage
-    if ((text.includes('cloud') || text.includes('s3') || text.includes('bucket') || text.includes('iam')) && 
-        affs.some(a => ['misconfiguration', 'insecure storage', 'sensitive data exposure', 'privilege escalation'].includes(a))) {
-      return true
-    }
-    // Generic match on specific CWE code if present
-    if (selectedVuln.value.cwe_id && affs.includes(selectedVuln.value.cwe_id.toLowerCase())) {
+    // 2. Exact CWE-xxx match when the vulnerability carries a real CWE code
+    if (vulnCwe && affs.some(a => isValidCweCode(a) && a.trim().toUpperCase() === vulnCwe)) {
       return true
     }
 
-    return false
+    // 3. Data-driven keyword match exclusively from cm.match_keywords
+    const keywords = cm.match_keywords || []
+    return keywords.some(kw => matchesKeyword(text, kw))
   })
+})
 
-  if (cmFilterType.value === 'PREVENTIVE') {
-    return list.filter(c => c.type === 'Preventive')
-  } else if (cmFilterType.value === 'DETECTIVE') {
-    return list.filter(c => c.type === 'Detective')
+const matchedCountermeasureIds = computed(() => new Set(matchedCountermeasures.value.map(cm => cm.id)))
+
+const visibleBaseCountermeasures = computed(() => {
+  if (showAllCountermeasures.value) {
+    return countermeasures.value
   }
-  return list
+  const base = [...matchedCountermeasures.value]
+  const existingIds = new Set(base.map(cm => cm.id))
+  for (const cm of countermeasures.value) {
+    if (activeCMs.value[cm.id] === true && !existingIds.has(cm.id)) {
+      base.push(cm)
+      existingIds.add(cm.id)
+    }
+  }
+  return base
+})
+
+const pertinentCountermeasures = computed(() => {
+  const baseList = visibleBaseCountermeasures.value
+  if (cmFilterType.value === 'PREVENTIVE') {
+    return baseList.filter(c => c.type === 'Preventive')
+  } else if (cmFilterType.value === 'DETECTIVE') {
+    return baseList.filter(c => c.type === 'Detective')
+  }
+  return baseList
 })
 
 // Fetch initial data
@@ -295,17 +331,32 @@ const syncSubmetricsFromVector = (vectorStr) => {
 // Copy Meeting Summary for Engineering Minutes
 const copyMeetingSummary = () => {
   if (!selectedVuln.value || !currentRisk.value) return
-  
-  const mitigationsText = currentRisk.value.applied_mitigations.length > 0 
-    ? currentRisk.value.applied_mitigations.map(m => `- **${m.countermeasure}**: ${m.effect} (${m.justification})`).join('\n')
+
+  const questionTitleById = Object.fromEntries(
+    (activeTechnicalQuestions.value || []).map(q => [q.id, q.title])
+  )
+
+  const mitigationsText = currentRisk.value.applied_mitigations.length > 0
+    ? currentRisk.value.applied_mitigations
+        .map(m => `- **[${m.type}] ${m.countermeasure} — ${m.name}**: ${m.effect} (${m.justification})`)
+        .join('\n')
     : '_Nessuna contromisura tecnica attiva._'
 
   const triageText = Object.keys(triageAnswers.value).length > 0
-    ? Object.entries(triageAnswers.value).map(([k, v]) => `- **${k}**: ${v.label} _(${v.posture})_`).join('\n')
+    ? Object.entries(triageAnswers.value)
+        .map(([k, v]) => `- **${questionTitleById[k] || k}**: ${v.label} _(${v.posture})_`)
+        .join('\n')
     : '_Nessun chiarimento tecnico annotato._'
 
+  const cweLine = isValidCweCode(selectedVuln.value.cwe_id)
+    ? `\n- **CWE**: ${selectedVuln.value.cwe_id}`
+    : ''
+
+  const domainVal = selectedVuln.value.domain || 'N/D'
+  const rootCauseVal = selectedVuln.value.root_cause || 'N/D'
+
   const summary = `### Verbale di Condivisione Vulnerabilità: ${selectedVuln.value.name}
-- **Dominio / Causa Radice**: ${selectedVuln.value.domain} | ${selectedVuln.value.root_cause}
+- **Dominio / Causa Radice**: ${domainVal} | ${rootCauseVal}${cweLine}
 - **Vettore Base CVSS 3.1**: \`${currentRisk.value.original_vector}\` (Score: **${currentRisk.value.original_score}**)
 - **Vettore Ambientale**: \`${currentRisk.value.modified_vector}\`
 - **Contextualized Severity**: **${currentRisk.value.contextualized_severity_score}** (${currentRisk.value.severity_rating})
@@ -329,9 +380,15 @@ watch(selectedVuln, (newVal) => {
     syncSubmetricsFromVector(newVal.cvss_vector)
     activeCMs.value = {}
     triageAnswers.value = {}
+    cmFilterType.value = 'ALL'
+    showAllCountermeasures.value = false
     calculateRisk()
   } else {
     currentRisk.value = null
+    activeCMs.value = {}
+    triageAnswers.value = {}
+    cmFilterType.value = 'ALL'
+    showAllCountermeasures.value = false
   }
 })
 
@@ -465,8 +522,8 @@ onMounted(() => {
                   Digita il nome o il CWE per importare la vulnerabilità a catalogo con il suo vettore base standard.
                 </p>
               </div>
-              <span v-if="selectedVuln" class="px-3 py-1 bg-blue-950 text-blue-300 text-xs font-mono font-semibold rounded-full border border-blue-800 self-start md:self-auto">
-                {{ selectedVuln.domain }} | {{ selectedVuln.root_cause }}
+              <span v-if="selectedVuln && typeof selectedVuln === 'object'" class="px-3 py-1 bg-blue-950 text-blue-300 text-xs font-mono font-semibold rounded-full border border-blue-800 self-start md:self-auto">
+                {{ selectedVuln.domain || 'N/D' }} | {{ selectedVuln.root_cause || 'N/D' }}
               </span>
             </div>
 
@@ -484,7 +541,12 @@ onMounted(() => {
             <div v-if="selectedVuln && typeof selectedVuln === 'object'" class="mt-4 p-4 bg-slate-900/90 rounded-xl border border-slate-700/80">
               <div class="flex items-center justify-between">
                 <h3 class="font-bold text-sm text-slate-100">{{ selectedVuln.name }}</h3>
-                <span class="text-xs font-mono text-slate-400">CWE: {{ selectedVuln.cwe_id || 'CWE Standard' }}</span>
+                <span v-if="isValidCweCode(selectedVuln.cwe_id)" class="text-xs font-mono text-slate-400">
+                  CWE: {{ selectedVuln.cwe_id }}
+                </span>
+                <span v-else class="text-xs font-mono text-slate-500">
+                  CWE: Non mappato
+                </span>
               </div>
               <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">{{ selectedVuln.threat || 'Nessuna descrizione a catalogo disponibile.' }}</p>
             </div>
@@ -701,28 +763,37 @@ onMounted(() => {
               </div>
 
               <!-- Filter Pills -->
-              <div class="flex items-center gap-1 bg-slate-900 p-1 rounded-lg border border-slate-800 self-start md:self-auto">
-                <button 
-                  @click="cmFilterType = 'ALL'" 
-                  class="px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer"
-                  :class="cmFilterType === 'ALL' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'"
+              <div class="flex flex-wrap items-center gap-2 self-start md:self-auto">
+                <button
+                  @click="showAllCountermeasures = !showAllCountermeasures"
+                  class="px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-all cursor-pointer"
+                  :class="showAllCountermeasures ? 'bg-indigo-600 text-white border-indigo-500' : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'"
                 >
-                  Tutte ({{ pertinentCountermeasures.length }})
+                  {{ showAllCountermeasures ? `Catalogo completo (${countermeasures.length})` : `Mostra tutte (${countermeasures.length})` }}
                 </button>
-                <button 
-                  @click="cmFilterType = 'PREVENTIVE'" 
-                  class="px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer"
-                  :class="cmFilterType === 'PREVENTIVE' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'"
-                >
-                  Preventive
-                </button>
-                <button 
-                  @click="cmFilterType = 'DETECTIVE'" 
-                  class="px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer"
-                  :class="cmFilterType === 'DETECTIVE' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'"
-                >
-                  Detective
-                </button>
+                <div class="flex items-center gap-1 bg-slate-900 p-1 rounded-lg border border-slate-800">
+                  <button 
+                    @click="cmFilterType = 'ALL'" 
+                    class="px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer"
+                    :class="cmFilterType === 'ALL' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'"
+                  >
+                    Tutte ({{ visibleBaseCountermeasures.length }})
+                  </button>
+                  <button 
+                    @click="cmFilterType = 'PREVENTIVE'" 
+                    class="px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer"
+                    :class="cmFilterType === 'PREVENTIVE' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'"
+                  >
+                    Preventive
+                  </button>
+                  <button 
+                    @click="cmFilterType = 'DETECTIVE'" 
+                    class="px-2.5 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer"
+                    :class="cmFilterType === 'DETECTIVE' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'"
+                  >
+                    Detective
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -744,13 +815,19 @@ onMounted(() => {
                 ]"
               >
                 <div class="flex-1">
-                  <div class="flex items-center gap-2 mb-1">
+                  <div class="flex flex-wrap items-center gap-2 mb-1">
                     <span class="text-xs font-mono font-bold text-slate-400">{{ cm.id }}</span>
                     <span 
                       class="text-[9px] font-semibold px-2 py-0.5 rounded-full"
                       :class="cm.type === 'Preventive' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-purple-950 text-purple-300 border border-purple-800'"
                     >
                       {{ cm.type }}
+                    </span>
+                    <span
+                      v-if="activeCMs[cm.id] && !matchedCountermeasureIds.has(cm.id)"
+                      class="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-800"
+                    >
+                      Aggiunta manualmente
                     </span>
                     <span class="text-[10px] text-slate-500 font-mono">{{ cm.category }}</span>
                   </div>
@@ -906,8 +983,17 @@ onMounted(() => {
                       :key="m.countermeasure"
                       class="p-2.5 bg-slate-900 rounded-lg border border-slate-800"
                     >
-                      <div class="flex items-center justify-between text-xs mb-1">
-                        <span class="font-bold text-slate-200">{{ m.countermeasure }}</span>
+                      <div class="flex flex-wrap items-center justify-between gap-1 text-xs mb-1">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span class="font-bold text-slate-200">{{ m.countermeasure }}</span>
+                          <span v-if="m.name" class="text-slate-300 font-medium">— {{ m.name }}</span>
+                          <span
+                            class="text-[9px] font-semibold px-1.5 py-0.5 rounded-full"
+                            :class="m.type === 'Preventive' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-purple-950 text-purple-300 border border-purple-800'"
+                          >
+                            {{ m.type }}
+                          </span>
+                        </div>
                         <span class="text-[10px] font-mono text-emerald-400">{{ m.effect }}</span>
                       </div>
                       <p class="text-[11px] text-slate-400 leading-snug">{{ m.justification }}</p>
@@ -935,7 +1021,11 @@ onMounted(() => {
                       <span class="font-bold text-slate-200">{{ ans.label }}</span>
                       <span 
                         class="text-[9px] font-mono px-1.5 py-0.2 rounded font-bold"
-                        :class="ans.posture === 'Mitigante' ? 'bg-emerald-950 text-emerald-300' : 'bg-red-950 text-red-300'"
+                        :class="[
+                          ans.posture === 'Mitigante' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' :
+                          ans.posture === 'Aggravante' ? 'bg-red-950 text-red-300 border border-red-800' :
+                          'bg-slate-800 text-slate-300 border border-slate-700'
+                        ]"
                       >
                         {{ ans.posture }}
                       </span>

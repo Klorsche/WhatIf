@@ -82,14 +82,17 @@ Presenta esclusivamente i controlli architetturali applicabili a quella specific
 whatif/
 ├── backend/
 │   ├── api/
-│   │   ├── engine.py              # Motore matematico di calcolo CVSS Environmental
+│   │   ├── engine.py              # Motore matematico data-driven di calcolo CVSS Environmental
 │   │   ├── views.py               # Endpoint DRF (/api/data/, /api/calculate/)
+│   │   ├── tests.py               # Test automatici motore CVSS, validazione e API
 │   │   └── urls.py
 │   ├── config/                    # Configurazione Django
-│   ├── cvss_submetrics.json       # Tassonomia sotto-parametri CVSS operativi
-│   ├── technical_triage_questions.json # Domande tecniche specifiche per famiglia
-│   ├── countermeasures.json       # Catalogo controlli tecnici e affinità CWE
-│   ├── sn_vul_app_vul_entry_cleaned.json # Dataset vulnerabilità normalizzato
+│   ├── data/                      # Fonte unica di verità dei JSON di catalogo
+│   │   ├── cvss_submetrics.json           # Tassonomia sotto-parametri CVSS operativi
+│   │   ├── context_questions.json         # Questionario esposizione/contesto
+│   │   ├── technical_triage_questions.json # Domande tecniche specifiche per famiglia
+│   │   ├── countermeasures.json           # Catalogo controlli tecnici, affinità CWE e regole CVSS
+│   │   └── sn_vul_app_vul_entry_cleaned.json # Dataset vulnerabilità normalizzato
 │   ├── Dockerfile
 │   └── requirements.txt
 ├── frontend/

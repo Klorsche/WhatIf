@@ -2,7 +2,7 @@
   "families": {
     "xss": {
       "name": "Cross-Site Scripting (XSS)",
-      "match_keywords": ["xss", "cross-site scripting", "cross site scripting", "script inclusion", "cwe-79"],
+      "match_keywords": ["xss", "cross-site scripting", "cross site scripting", "script inclusion", "html injection", "output encoding", "cwe-79"],
       "description": "Iniezione di script nel contesto browser della vittima. L'impatto dipende dai cookie flag, dal contesto di reflection e dall'isolamento del dominio.",
       "questions": [
         {
@@ -91,7 +91,7 @@
     },
     "ssrf": {
       "name": "Server-Side Request Forgery (SSRF)",
-      "match_keywords": ["ssrf", "server-side request forgery", "server side request", "cwe-918"],
+      "match_keywords": ["ssrf", "server-side request forgery", "server side request", "server side request forgery", "imds", "metadata service", "cwe-918"],
       "description": "Il server effettua richieste di rete arbitrarie per conto dell'attaccante. La gravità reale dipende dall'accesso a IMDS Cloud (169.254.169.254) e dalla segmentazione.",
       "questions": [
         {
@@ -119,7 +119,7 @@
     },
     "auth_session": {
       "name": "Autenticazione, Sessioni & Brute Force",
-      "match_keywords": ["authentication", "broken authentication", "brute force", "credential stuffing", "session", "jwt", "cwe-287", "cwe-307"],
+      "match_keywords": ["authentication", "broken authentication", "brute-force login", "brute force login", "password brute", "account takeover", "ato", "account lockout", "credential", "password", "login", "logins", "session fixation", "session cookie", "session token", "session timeout", "session hijacking", "session termination", "session handling", "jwt", "mfa", "oauth", "openid", "saml", "cwe-287", "cwe-307"],
       "description": "Problemi di gestione dell'identità, password guessing e robustezza dei token.",
       "questions": [
         {

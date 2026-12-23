@@ -36,6 +36,31 @@
         "CWE-78",
         "CWE-943"
       ],
+      "match_keywords": [
+        "xss",
+        "cross-site scripting",
+        "html injection",
+        "sql injection",
+        "nosql injection",
+        "xpath injection",
+        "os command injection",
+        "command injection",
+        "remote command execution",
+        "lfi",
+        "rfi",
+        "local file inclusion",
+        "path traversal",
+        "xxe",
+        "xml external entity",
+        "request smuggling",
+        "desync",
+        "host header",
+        "cache poisoning",
+        "http methods",
+        "url redirection",
+        "log injection",
+        "prompt injection"
+      ],
       "cvss_impact": {
         "modified_metrics": {
           "MAC": "H",
@@ -68,13 +93,35 @@
         "CWE-1008",
         "CWE-284"
       ],
+      "match_keywords": [
+        "ssrf",
+        "server-side request forgery",
+        "imds",
+        "lateral movement",
+        "segregation",
+        "firewall",
+        "nacl",
+        "egress",
+        "mail relay",
+        "overly exposed service",
+        "administration console",
+        "smb",
+        "snmp",
+        "dns",
+        "routing",
+        "icmp",
+        "ntp",
+        "service enumeration",
+        "tns listener",
+        "recovery mode"
+      ],
       "cvss_impact": {
         "modified_metrics": {
-          "MAC": "H",
-          "MUI": "R"
+          "MAV": "A",
+          "MAC": "H"
         },
         "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score",
-        "justification": "La segmentazione impedisce la propagazione automatica e il pivot diretto verso altri tenant/segmenti, costringendo l'attaccante a percorsi complessi di tunneling (MAC=H) e spesso richiedendo cooperazione o credenziali di un operatore di rete (MUI=R)."
+        "justification": "La segmentazione di rete confina la raggiungibilità del servizio alla rete adiacente o al segmento autorizzato (MAV=A) e impedisce la propagazione automatica e il pivot diretto costringendo l'attaccante a percorsi complessi di attraversamento (MAC=H), senza implicare interazione utente."
       },
       "operational_metrics": {
         "prevention_capability": "Confinamento volumetrico del perimetro d'attacco",
@@ -96,6 +143,15 @@
         "CWE-400",
         "CWE-770",
         "CWE-799"
+      ],
+      "match_keywords": [
+        "denial of service",
+        "dos",
+        "ddos",
+        "resource exhaustion",
+        "flood",
+        "renegotiation",
+        "mail functionality"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -121,13 +177,25 @@
       "cwe_affinity": [
         "Injection",
         "Mass Assignment",
-        "Broken Object Level Authorization",
         "Improper Input Validation",
         "CWE-20",
         "CWE-915",
         "CWE-285",
-        "CWE-639",
         "CWE-74"
+      ],
+      "match_keywords": [
+        "overly exposed api",
+        "api endpoint",
+        "api request",
+        "api message",
+        "rest api",
+        "swagger",
+        "openapi",
+        "graphql",
+        "mass assignment",
+        "http methods",
+        "request smuggling",
+        "desync"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -160,6 +228,24 @@
         "CWE-798",
         "CWE-522"
       ],
+      "match_keywords": [
+        "broken authentication",
+        "weak authentication",
+        "authentication bypass",
+        "no web service authentication",
+        "multi-factor authentication",
+        "mfa",
+        "multi-factor",
+        "credential stuffing",
+        "account lockout",
+        "default credential",
+        "oauth",
+        "openid",
+        "saml",
+        "impersonation",
+        "brute-force login",
+        "password brute"
+      ],
       "cvss_impact": {
         "modified_metrics": {
           "MAC": "H"
@@ -191,6 +277,18 @@
         "CWE-284",
         "CWE-266"
       ],
+      "match_keywords": [
+        "privilege escalation",
+        "excessive privileges",
+        "root login",
+        "administration console",
+        "default credential",
+        "impersonation",
+        "recovery mode",
+        "hardcoded secrets",
+        "reused secrets",
+        "ssh"
+      ],
       "cvss_impact": {
         "modified_metrics": {
           "MPR": "H"
@@ -220,12 +318,27 @@
         "CWE-799",
         "CWE-400"
       ],
+      "match_keywords": [
+        "brute force",
+        "brute-force login",
+        "credential stuffing",
+        "rate limit",
+        "lockout",
+        "captcha",
+        "enumeration",
+        "automated abuse",
+        "runtime abuse",
+        "denial of service",
+        "dos",
+        "mail functionality"
+      ],
       "cvss_impact": {
         "modified_metrics": {
+          "MAC": "H",
           "MA": "L"
         },
         "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score",
-        "justification": "Arresta i tentativi di enumerazione automatica di massa e la saturazione dei backend computazionali, preservando la disponibilità del servizio per gli utenti legittimi (MA=L)."
+        "justification": "Eleva la complessità per attacchi automatizzati di brute-force e credential stuffing limitando i tentativi per unità di tempo (MAC=H) e contiene i picchi volumetrici preservando la disponibilità del servizio per gli utenti legittimi (MA=L)."
       },
       "operational_metrics": {
         "prevention_capability": "Strozzatura immediata di pattern di traffico anomalo",
@@ -248,6 +361,22 @@
         "CWE-312",
         "CWE-313",
         "CWE-326"
+      ],
+      "match_keywords": [
+        "stored in plain text",
+        "stored in plaintext",
+        "secrets in plain text",
+        "at rest",
+        "insecure storage",
+        "insecure data storage",
+        "insecure secrets storage",
+        "password storage",
+        "application-level encryption",
+        "backup",
+        "coredump",
+        "s3",
+        "bucket",
+        "production data leakage"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -277,6 +406,40 @@
         "CWE-300",
         "CWE-326",
         "CWE-295"
+      ],
+      "match_keywords": [
+        "tls",
+        "ssl",
+        "hsts",
+        "clear text",
+        "cleartext",
+        "unencrypted http",
+        "unencrypted service",
+        "unencrypted traffic",
+        "unencrypted protocol",
+        "unencrypted communication",
+        "transmitted in clear",
+        "http basic authentication",
+        "certificate",
+        "pinning",
+        "ocsp",
+        "pfs",
+        "perfect forward secrecy",
+        "cypher",
+        "cipher",
+        "ssh",
+        "mitm",
+        "man-in-the-middle",
+        "cookie without secure",
+        "secure flag",
+        "password sent using get",
+        "session token in url",
+        "session cookie in url",
+        "secrets in url",
+        "password hash disclosure",
+        "mutual authentication",
+        "padding oracle",
+        "deprecated public key"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -308,6 +471,27 @@
         "CWE-353",
         "CWE-287"
       ],
+      "match_keywords": [
+        "jwt",
+        "signature",
+        "signing",
+        "tampering",
+        "integrity",
+        "deserialization",
+        "sri",
+        "subresource integrity",
+        "firmware",
+        "hmac",
+        "cookie validation",
+        "csrf",
+        "oauth",
+        "openid",
+        "saml",
+        "spoofing",
+        "dnssec",
+        "session token",
+        "random number"
+      ],
       "cvss_impact": {
         "modified_metrics": {
           "MI": "L"
@@ -336,8 +520,19 @@
         "Lateral Movement",
         "CWE-78",
         "CWE-94",
-        "CWE-269",
-        "All"
+        "CWE-269"
+      ],
+      "match_keywords": [
+        "malware",
+        "rce",
+        "command execution",
+        "command injection",
+        "privilege escalation",
+        "buffer overflow",
+        "lateral movement",
+        "rooted",
+        "jailbroken",
+        "binary protection"
       ],
       "cvss_impact": {
         "modified_metrics": {},
@@ -368,6 +563,33 @@
         "CWE-732",
         "CWE-276"
       ],
+      "match_keywords": [
+        "hardening",
+        "selinux",
+        "aslr",
+        "coredump",
+        "root login",
+        "default applications",
+        "tomcat",
+        ".ht files",
+        "buffer overflow",
+        "outdated web server",
+        "os version",
+        "kernel",
+        "excessive privileges",
+        "privilege escalation",
+        "ssh",
+        "smb",
+        "snmp",
+        "ntp",
+        "icmp",
+        "manifest",
+        "temporary file",
+        "binary protection",
+        "rooted",
+        "jailbroken",
+        "time synchronization"
+      ],
       "cvss_impact": {
         "modified_metrics": {
           "MAC": "H",
@@ -394,6 +616,14 @@
         "Insufficient Logging & Monitoring",
         "CWE-778",
         "All"
+      ],
+      "match_keywords": [
+        "logging",
+        "monitoring",
+        "audit",
+        "detection",
+        "enumeration",
+        "abuse"
       ],
       "cvss_impact": {
         "modified_metrics": {},
@@ -423,6 +653,20 @@
         "CWE-1021",
         "CWE-116",
         "CWE-74"
+      ],
+      "match_keywords": [
+        "cross-site scripting",
+        "xss",
+        "clickjacking",
+        "frame-ancestors",
+        "frameable",
+        "iframe",
+        "inline frame",
+        "csp",
+        "content security policy",
+        "html injection",
+        "sri",
+        "subresource integrity"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -456,6 +700,26 @@
         "CWE-94",
         "CWE-917"
       ],
+      "match_keywords": [
+        "sql injection",
+        "nosql injection",
+        "command injection",
+        "os command injection",
+        "remote command execution",
+        "rce",
+        "deserialization",
+        "xxe",
+        "xml external entity",
+        "path traversal",
+        "lfi",
+        "rfi",
+        "local file inclusion",
+        "arbitrary file include",
+        "arbitrary file read",
+        "arbitrary file write",
+        "xpath injection",
+        "ldap injection"
+      ],
       "cvss_impact": {
         "modified_metrics": {
           "MAC": "H",
@@ -484,8 +748,14 @@
         "NoSQL Injection",
         "CWE-89",
         "CWE-943",
-        "CWE-564",
-        "CWE-20"
+        "CWE-564"
+      ],
+      "match_keywords": [
+        "sql injection",
+        "nosql injection",
+        "sqli",
+        "nosql",
+        "database injection"
       ],
       "cvss_impact": {
         "modified_metrics": {
