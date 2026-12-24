@@ -1,6 +1,6 @@
 # Team Agenti — What If Triage Copilot
 
-Questa cartella contiene la formalizzazione di tutti i **9 attori** che collaborano sul progetto.
+Questa cartella contiene la formalizzazione di tutti i **10 attori** che collaborano sul progetto.
 Puoi modificare liberamente qualsiasi file `0X-*.md` per aggiungere istruzioni, checklist, vincoli aziendali o cambiare il modello LLM assegnato.
 
 ---
@@ -20,6 +20,7 @@ Puoi modificare liberamente qualsiasi file `0X-*.md` per aggiungere istruzioni, 
 | [`06-qa-lead.md`](./06-qa-lead.md) | **QA Lead (Esperto)** | Read/Write (`docs/QA_TEST_LIST.md`) | `Gemini Neon (Medium)` | Claude Sonnet | Media |
 | [`07-qa-tester.md`](./07-qa-tester.md) | **Agente Tester** | Read/Write (`tests.py`) + Run | `Gemini Hydrogen (High)` *(o `Gemini Helium (Medium)`)* | Claude Haiku / Sonnet | Basso-Media |
 | [`08-security-architect.md`](./08-security-architect.md) | **Security Architect** | Read-only (Audit & Stress-test) | `Gemini Neon (XHigh)` | Claude Opus | Molto Alta (1 gate/ciclo) |
+| [`09-functional-docs-writer.md`](./09-functional-docs-writer.md) | **Scrittore Docs Funzionali (Security PM)** | Read/Write (`docs/user-guide/`) | `Gemini Helium (Medium)` *(o `flash`)* | Claude Sonnet / Haiku | Basso-Media |
 
 ---
 
@@ -43,10 +44,12 @@ flowchart TD
     SA -->|"Modello Validato"| FE["05 Frontend Dev<br/>(Collega UI Vue 3 + Verbale)"]
     FE --> TST2["07 Tester<br/>(Verifica Finale + Build Vite + Smoke UI)"]
     TST2 -->|"FAIL"| FE
-    TST2 -->|"ALL PASS"| FIELD["Verifica sul Campo (PO)<br/>Commit Atomico / Rollback Sicuro"]
+    TST2 -->|"ALL PASS"| DOCS["09 Scrittore Docs Funzionali<br/>(Aggiorna docs/user-guide/ per Security PM)"]
+    DOCS --> FIELD["Verifica sul Campo (PO)<br/>Commit Atomico / Rollback Sicuro"]
 ```
 
 ### Regole di Sicurezza sul Flusso
 - **Ordine Backend → Security Architect → Frontend**: validare il modello di pesi col Security Architect *subito dopo* il PASS del backend evita di dover rifare la UI due volte se emergono devianze di calcolo.
 - **Tetto ai loop**: massimo **3 cicli** di fix tra Tester e Sviluppatori (o 2 tra Security Architect e Analista/Tech Lead). Oltre il tetto, il PM ferma il ciclo ed escala al Product Owner con opzioni chiare.
-- **Fast-Track**: per micro-fix (< 30 righe, nessun cambio al modello di rischio) il PM può snellire il flusso a `01` (se dominio) → `03` o `05` → `07`.
+- **Fast-Track**: per micro-fix (< 30 righe, nessun cambio al modello di rischio) il PM può snellire il flusso a `01` (se dominio) → `03` o `05` → `07` (+ `09` se impatta l'uso lato utente).
+- **Arricchimento Settimanale Documentazione (`09`)**: a fine settimana (es. 4 ore prima del reset della quota token, se avanza capacità), il PM può lanciare `09-functional-docs-writer` in modalità *Arricchimento Settimanale* per rendere `docs/user-guide/` sempre più interrogabile e ricca di casi pratici per Security PM non tecnici.

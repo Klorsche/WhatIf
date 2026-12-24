@@ -1,0 +1,59 @@
+# Documentazione Funzionale & d'Uso — What If Triage Copilot
+
+> **Benvenuto nella guida operativa di What If Triage Copilot**, pensata per **Security PM e figure di controllo (2LoD)** che conducono i tavoli di condivisione tecnica con **Pentester, Ingegneria di Sistema e Sviluppatori**.
+> Non serve conoscere codice o formule matematiche: qui trovi risposte rapide e passi concreti per usare lo strumento durante le riunioni reali.
+
+---
+
+## Dove vuoi andare?
+
+| Documento | A cosa ti serve |
+|---|---|
+| **[Guida Operativa per Security PM](./GUIDA_SECURITY_PM.md)** | Spiegazione passo-passo dei 4 Tab, come leggere punteggi e colori, differenza tra contromisure *Preventive* e *Detective*, **2 esempi pratici completi** (Web e Cloud) e glossario semplice. |
+| **[Registro Funzionale delle Novità](./CHANGELOG_FUNZIONALE.md)** | Elenco chiaro di tutto ciò che è stato già costruito e validato nel tool (Baseline, Fondamenta e `IDEA-07`), con indicazioni su come provarlo subito. |
+
+---
+
+## Checklist Pre-Call in 60 Secondi (per il Security PM)
+
+Prima di avviare la riunione di condivisione con Pentester, Ingegneria o Sviluppatori:
+1. **Apri il finding nel Tab 1** cercando il titolo dal report o incollandolo direttamente da ServiceNow.
+2. **Verifica subito il perimetro reale (`AV`)**: la risorsa è davvero esposta su Internet (`Network`), oppure è raggiungibile solo da VPN/rete interna/cloud privato (`Adjacent`)?
+3. **Scorri le domande del Tab 2** prima della call per avere già pronte le 2–3 domande chiave da porre al team (e capire quali dettagli ascoltare nella risposta).
+4. **Ricordati di copiare il Verbale a fine call**: clicca **`Copia Verbale`** e incollalo subito su Jira/Confluence prima di ricaricare o chiudere la pagina.
+
+---
+
+## Indice Rapido: *"Ho questa situazione → Dove clicco / Cosa faccio"*
+
+| Situazione reale durante la riunione | Dove andare | Cosa fare subito |
+|---|---|---|
+| **Ho un titolo copiato da Excel / ServiceNow con caratteri strani** (es. `â€“`, apostrofi curvi o virgolette strane) | **Tab `1. Profilazione & CVSS`** | Incolla il titolo direttamente nella barra di ricerca: il tool riconosce automaticamente anche i titoli "sporchi" di ServiceNow e ti mostra la voce pulita corrispondente. |
+| **Devo valutare una vulnerabilità Cloud** (es. un bucket `S3 Bucket` o storage cloud) | **Tab `1. Profilazione & CVSS`** | Cerca `S3 Bucket` (o il nome della configurazione Cloud). Se il cloud è **interno / non esposto su Internet**, nella scheda **`AV` (Vettore d'Attacco)** passa dalla branca **`Network`** alla branca **`Adjacent`** e scegli la sotto-opzione più aderente alla realtà. |
+| **Il pentester dice *Critical* (es. Account Takeover), ma il team dice che ci sono `HttpOnly`, WAF o rete interna** | **Tab `2. Domande Triage Ingegneria`** e **`3. Contromisure Pertinenti`** | Nel **Tab 2** usa le domande guidate (*"Cosa Chiedere in Riunione"*) e registra la risposta come `Mitigante`, `Neutro` o `Aggravante`. Nel **Tab 3** attiva solo le difese **realmente confermate**: il punteggio in alto si aggiorna da solo in tempo reale. |
+| **Ho una vulnerabilità con punteggio `0.0`** (finding informativo / best practice) | **Tab `4. Sintesi & Verbale`** | Il tool non la tratta come un errore: assegna la priorità **`P4 - Informational / None`** e mostra nella **`Guida Operativa Ingegneria`** un'indicazione onesta (*nessuna remediation urgente richiesta; valutare miglioramenti di hardening a backlog*). |
+| **Voglio attivare una contromisura che NON compare tra quelle suggerite** | **Tab `3. Contromisure Pertinenti`** | Clicca il pulsante **`Mostra tutte (16)`** in alto a destra nel Tab 3 per aprire il catalogo completo e attiva lo switch della difesa confermata. Il tool la evidenzierà con il badge ambra **`Aggiunta manualmente`** così resterà chiara la scelta fatta dal tavolo. |
+| **Voglio capire perché un controllo SIEM o EDR non abbassa il punteggio numerico** | **Tab `3. Contromisure Pertinenti`** | È un comportamento voluto: i controlli **`Detective`** (SIEM, EDR) migliorano la rapidità di scoperta dell'attacco (**MTTD**), ma non impediscono lo sfruttamento iniziale. Per questo non abbassano artificialmente il punteggio CVSS, pur comparendo nel verbale finale. |
+| **Devo chiudere la riunione e incollare il verbale su Jira / Confluence / ticket** | **Barra in alto** o **Tab `4. Sintesi & Verbale`** | Clicca **`Copia Verbale`** (nella barra in alto) oppure **`Copia Verbale per Ingegneria`** (nel Tab 4). Il riassunto strutturato viene copiato negli appunti pronto da incollare. Quando appare **`Copiato!`**, è pronto. |
+
+---
+
+## FAQ Veloci (Domande Frequenti)
+
+**1. Se attivo più contromisure, il punteggio può scendere a zero per sbaglio?**
+No. Il motore di calcolo applica solo riduzioni **conservative** previste dallo standard CVSS e solo per controlli **`Preventive`** realmente confermati. Se un controllo non riduce il rischio di quel caso specifico, il punteggio non peggiora mai e non viene azzerato artificialmente.
+
+**2. Un controllo di sicurezza può far *salire* il punteggio?**
+Mai. È una regola fissa del tool: una contromisura difensiva può mantenere invariato o ridurre il punteggio, **mai aumentarlo** rispetto al punteggio base selezionato nel Tab 1.
+
+**3. Le risposte che seleziono nel Tab 2 modificano già il numero in alto?**
+Oggi le risposte nel **Tab 2** guidano la conversazione e vengono riportate in modo ordinato nel **Tab 4** e nel **Verbale** copiato per Jira/Confluence, mentre il calcolo numerico dipende dalle metriche del **Tab 1** e dalle contromisure attive nel **Tab 3**.
+
+**4. Posso passare da un Tab all'altro liberamente durante la chiamata?**
+Sì. I 4 Tab non bloccano la navigazione: puoi tornare in qualsiasi momento al Tab 1 per cambiare l'esposizione di rete o al Tab 3 per accendere/spegnere una contromisura e vedere subito l'effetto nella barra in alto.
+
+**5. Se chiudo o ricarico la pagina del browser perdo il lavoro fatto?**
+Sì, nella versione attuale lo strumento non salva ancora uno storico delle valutazioni: prima di ricaricare la pagina, passare a una nuova vulnerabilità o chiudere la scheda, clicca sempre **`Copia Verbale`** e incolla il risultato nel tuo ticket Jira, su Confluence o nelle note di riunione.
+
+**6. Cosa sono le funzionalità future di cui sento parlare (Priority a 6 livelli, SLA ACN, Import Excel ServiceNow)?**
+Sono evoluzioni pianificate nella roadmap del progetto, **non ancora attive** nell'interfaccia attuale. Questa documentazione descrive esclusivamente ciò che puoi usare già oggi.

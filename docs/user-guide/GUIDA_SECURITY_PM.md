@@ -1,0 +1,161 @@
+# Guida Operativa per Security PM — Passo-Passo
+
+Questa guida spiega come usare **What If Triage Copilot** durante una riunione di condivisione tecnica senza dover essere uno specialista di codice.
+
+> Cerchi una risposta lampo per una situazione specifica? Torna all'[Indice Interrogabile & FAQ](./README.md).
+
+---
+
+## 1. Cos'è What If e a cosa serve in riunione
+
+Nei tavoli di triage capita spesso che:
+- Il report del pentester assegni un punteggio teorico alto (es. *Critical*), senza tenere conto delle difese già presenti in azienda.
+- Il team di Ingegneria o gli Sviluppatori facciano fatica a tradurre un punteggio astratto in una priorità concreta.
+
+**What If** ti accompagna durante la chiamata in **4 passaggi fluidi** per:
+1. Contestualizzare la vulnerabilità in base a come è esposta davvero.
+2. Fare le domande giuste al team senza imbarazzi o giri di parole.
+3. Registrare solo le contromisure reali e pertinenti.
+4. Concordare un punteggio difendibile e copiare il **verbale pronto per Jira o Confluence**.
+
+### La Barra in Alto (sempre visibile)
+Appena selezioni una vulnerabilità, nella barra superiore vedi in tempo reale **4 indicatori**:
+- **`Base CVSS`**: il punteggio teorico di partenza della vulnerabilità.
+- **`Contextualized`**: il punteggio ricalcolato dopo le contromisure attive.
+  - Rosso (`9.0 – 10.0`): Critical
+  - Arancione (`7.0 – 8.9`): High
+  - Giallo (`4.0 – 6.9`): Medium
+  - Verde (`0.0 – 3.9`): Low / Informational
+- **`Delta`**: quanto si è ridotto il rischio rispetto al punteggio base (es. `-1.8`).
+- **`Priorità`**: la fascia di intervento attuale da **`P1`** a **`P4`**.
+
+Sulla destra della barra dei Tab trovi anche il pulsante rapido **`Copia Verbale`**, sempre disponibile.
+
+---
+
+## 2. Walkthrough dei 4 Tab a schermo
+
+### Tab `1. Profilazione & CVSS` — *"Di cosa stiamo parlando e dove si trova?"*
+
+1. **Cerca la vulnerabilità**: usa il campo di ricerca in alto per trovare il titolo nel catalogo (oggi contiene **275 vulnerabilità**, inclusi i casi Cloud come `S3 Bucket`).
+   - La **ricerca intelligente** funziona anche se incolli titoli copiati male da Excel/ServiceNow con caratteri strani (ad esempio `â€“`, apostrofi o virgolette tipografiche): il tool li normalizza automaticamente e ti mostra il titolo pulito e leggibile.
+2. **Leggi il riquadro di sintesi**: sotto la barra di ricerca trovi nome, descrizione ripulita (senza tag HTML o codici sporchi) ed eventuale codice **`CWE`** (se non presente, leggi **`CWE: Non mappato`**).
+3. **Declina i parametri operativi (`Declinazione Operativa dei Parametri CVSS`)**:
+   Per ciascuno degli 8 parametri (`AV`, `AC`, `PR`, `UI`, `S`, `C`, `I`, `A`):
+   - Clicca prima la **macro-branca** (es. per `AV`: `Network`, `Adjacent`, `Local` o `Physical`).
+   - Poi clicca la **sotto-opzione concreta** che descrive meglio il sistema reale.
+   - *Esempio pratico Cloud interno*: se stai valutando una risorsa Cloud (come un `S3 Bucket` o un servizio accessibile solo da rete interna/VPC), puoi spostare `AV` da **`Network`** (Internet) ad **`Adjacent`** (rete adiacente/privata).
+4. In fondo vedi il **`Vettore CVSS Calcolato`** e il pulsante **`Vai alle Domande di Triage →`**.
+
+---
+
+### Tab `2. Domande Triage Ingegneria` — *"Cosa devo chiedere al tavolo?"*
+
+In base alla vulnerabilità scelta, il tool mostra automaticamente le domande della **Categoria** più pertinente (es. *Cross-Site Scripting (XSS)*, *SQL / NoSQL Injection*, *Server-Side Request Forgery (SSRF)*, oppure *Generale*).
+
+Per ogni **`Punto di Confronto`**:
+- **`Cosa Chiedere in Riunione`**: leggi o parafrasa questa domanda al team.
+- **`Cosa deve ascoltare l'analista`** (riquadro ambra): un suggerimento pratico per capire se la risposta ridimensiona davvero il rischio dichiarato dal pentester.
+- **`Risposta / Riscontro Tecnico del Team`**: clicca l'opzione emersa dal tavolo. Ogni risposta mostra un badge colorato:
+  - Verde **`Mitigante`**: riduce l'esposizione o l'impatto pratico.
+  - Grigio **`Neutro`**: situazione intermedia o standard.
+  - Rosso **`Aggravante`**: conferma una condizione che facilita l'attacco.
+
+Le scelte fatte qui accendono un pallino verde sul Tab 2 e vengono riportate in modo chiaro nel **Tab 4** e nel **Verbale** finale.
+
+---
+
+### Tab `3. Contromisure Pertinenti` — *"Quali difese sono davvero attive?"*
+
+Qui vedi inizialmente **solo le contromisure pertinenti** alla vulnerabilità selezionata, così non perdi tempo tra controlli irrilevanti.
+
+#### Differenza semplice tra `Preventive` e `Detective`
+
+| Tipo | Colore badge | Cosa fa nella realtà | Effetto sul punteggio CVSS |
+|---|---|---|---|
+| **`Preventive`** *(14 nel catalogo)* | Verde | Blocca o rende molto più difficile l'attacco **prima** che vada a segno (es. WAF, MFA, Cifratura, Segmentazione, CSP, Prepared Statements, Hardening, Anti-DDoS, API Gateway, PAM, Rate Limiting, Firma Digitale/JWT, RASP). | **Abbassa il punteggio in modo prudente e conservativo**, senza mai peggiorarlo né azzerarlo artificialmente. |
+| **`Detective`** *(2 nel catalogo)* | Viola | Non impedisce l'attacco, ma **lo scopre e lo segnala in fretta** riducendo i tempi di reazione (**MTTD**): `Centralized Logging & SIEM Integration` ed `Endpoint Detection and Response (EDR/XDR)`. | **Nessuna modifica numerica (`0.0`)** per non falsare la gravità intrinseca del problema. Viene comunque tracciata nel verbale come difesa di monitoraggio. |
+
+#### Se manca una contromisura tra quelle suggerite: **`Mostra tutte (16)`**
+- In alto a destra clicca **`Mostra tutte (16)`** (diventa **`Catalogo completo (16)`**) per vedere tutte le contromisure aziendali disponibili.
+- Attiva lo switch della difesa confermata dal team.
+- Accanto al controllo comparirà il badge ambra **`Aggiunta manualmente`**, che segnala in modo trasparente che è stata scelta oltre al suggerimento automatico.
+- Puoi sempre filtrare tra **`Tutte`**, **`Preventive`** e **`Detective`**.
+
+> Consiglio operativo: attiva **solo** le contromisure confermate dal team (meglio se con una breve evidenza o conferma di Ingegneria). Se un controllo è "previsto tra 3 mesi", non va acceso come mitigazione già attiva.
+
+---
+
+### Tab `4. Sintesi & Verbale` — *"Qual è la decisione finale da verbalizzare?"*
+
+È la schermata conclusiva da proiettare o leggere prima di chiudere la riunione:
+- **Cerchio del `Contextualized Severity Score`**: punteggio finale e fascia (`Critical`, `High`, `Medium`, `Low`, `None`).
+- **3 riquadri di confronto**: `Base CVSS`, `Riduzione Reale` (da contromisure attive) e `Priorità Concordata` (`P1`–`P4`).
+- **`Guida Operativa Ingegneria`**: indicazione concreta coerente con il punteggio e le mitigazioni attive (incluso il caso **`0.0`**, trattato come finding informativo **`P4 - Informational / None`** senza urgenze fittizie).
+- **`Tracciabilità Tecnica dei Vettori CVSS`**: mostra sia il vettore base sia il vettore ambientale modificato, più l'elenco **`Effetti delle Contromisure Attive`**.
+- **`Riscontri Tecnici della Condivisione`**: riepiloga le risposte registrate nel Tab 2.
+- Pulsante **`Copia Verbale per Ingegneria`**: copia il riassunto completo in formato ordinato, pronto da incollare in **Jira**, **Confluence** o in un'email di follow-up.
+
+#### Come leggere le Priorità attuali (`P1`–`P4`)
+- **`P1 - Critical Priority`** (score `9.0 – 10.0`): intervento immediato / hotfix o contenimento perimetrale prioritario.
+- **`P2 - High Priority`** (score `7.0 – 8.9`): remediation strutturale nel ciclo di sprint corrente.
+- **`P3 - Medium Priority`** (score `4.0 – 6.9`): gestione / remediation ordinaria a backlog.
+- **`P4`** (score `0.0 – 3.9`):
+  - **`P4 - Low / Mitigated`** o **`P4 - Low Priority`**: rischio basso o ben contenuto dalle difese attive.
+  - **`P4 - Fully Contained`**: rischio portato a zero dalle contromisure attive.
+  - **`P4 - Informational / None`** (se il Base CVSS è già `0.0`): nessuna remediation urgente; valutare hardening a backlog.
+
+---
+
+## 3. Due esempi pratici end-to-end
+
+### Esempio A — Caso Web: *Reflected Cross-Site Scripting (XSS)*
+**Scenario in riunione**: il report del pentester segnala un XSS e lo descrive come rischio di *Account Takeover*.
+
+1. **Tab `1. Profilazione & CVSS`**: cerca `Reflected Cross-Site Scripting` (o incolla il titolo copiato da ServiceNow) e verifica che `AV` sia coerente con l'esposizione reale dell'app (es. `Network` se pubblica).
+2. **Tab `2. Domande Triage Ingegneria`**: il tool carica automaticamente la categoria **`Cross-Site Scripting (XSS)`**.
+   - Chiedi al team: *i cookie di sessione hanno il flag `HttpOnly` e `Secure`?*
+   - Se confermano **`HttpOnly e Secure Attivi`**, selezionalo (`Mitigante`): il furto di sessione via script è bloccato.
+   - Chiedi anche se l'endpoint è pubblico o riservato a operatori interni e se passa in `GET` o `POST`.
+3. **Tab `3. Contromisure Pertinenti`**:
+   - Attiva solo ciò che è confermato in produzione, ad esempio **`Web Application Firewall (WAF)`** (`Preventive`) o **`Content Security Policy (CSP)`** (`Preventive`).
+   - Se presente, attiva **`Centralized Logging & SIEM Integration`** (`Detective`): vedrai che resterà tracciata nel verbale senza modificare lo score numerico.
+4. **Tab `4. Sintesi & Verbale`**: controlla il `Contextualized` score ridotto, la `Priorità Concordata` e clicca **`Copia Verbale per Ingegneria`** per incollare la decisione nel ticket Jira.
+
+---
+
+### Esempio B — Caso Cloud: *Publicly Accessible S3 Bucket*
+**Scenario in riunione**: emerge un bucket S3 con configurazione troppo aperta, ma il team precisa che contiene solo asset interni di un ambiente cloud isolato e cifrato.
+
+1. **Tab `1. Profilazione & CVSS`**: cerca `S3 Bucket` nella barra di ricerca e seleziona la voce pertinente dal catalogo Cloud.
+   - Se il team conferma che la risorsa è raggiungibile **solo dalla rete interna/VPC** (e non da Internet pubblico), vai nella scheda **`AV` (Vettore d'Attacco)**, clicca **`Adjacent`** e scegli la sotto-opzione descrittiva adeguata.
+2. **Tab `2. Domande Triage Ingegneria`**: consulta i punti di confronto proposti per chiarire il perimetro e la sensibilità dei dati realmente contenuti.
+3. **Tab `3. Contromisure Pertinenti`**:
+   - Verifica se sono attive **`Cifratura at Rest`** (`Preventive`) e **`Network Segmentation & Microsegmentation`** (`Preventive`).
+   - Se serve indicare una difesa aggiuntiva confermata ma non suggerita automaticamente, usa **`Mostra tutte (16)`** e attivala (comparirà il badge **`Aggiunta manualmente`**).
+4. **Tab `4. Sintesi & Verbale`**: confronta `Base CVSS` vs `Contextualized`, verifica la guida operativa e clicca **`Copia Verbale per Ingegneria`** per condividere il razionale con Cloud Engineering e sicurezza.
+
+---
+
+## 4. Glossario Non Tecnico
+
+| Termine | Significato semplice |
+|---|---|
+| **CVSS Base** | Punteggio teorico standard (da `0.0` a `10.0`) della vulnerabilità presa da sola, senza considerare le difese della tua azienda. |
+| **CVSS Ambientale (`Contextualized`)** | Punteggio adattato al contesto reale, tenendo conto delle difese **`Preventive`** confermate al tavolo. |
+| **CWE** | Un codice identificativo internazionale (es. `CWE-79` per XSS) che raggruppa lo stesso tipo di debolezza software. Se il catalogo non ha un codice standard associato, il tool mostra **`CWE: Non mappato`**. |
+| **Preventive** | Difesa che **blocca o ostacola l'attacco prima che avvenga** (es. WAF, MFA, Cifratura, CSP). Può ridurre il punteggio CVSS ambientale. |
+| **Detective** | Difesa che **osserva, registra e allerta** (es. SIEM, EDR). Non blocca l'attacco ma aiuta a scoprirlo prima; non modifica il punteggio CVSS. |
+| **MTTD** *(Mean Time To Detect)* | Tempo medio che intercorre tra l'inizio di un attacco e il momento in cui il team di sicurezza (SOC) se ne accorge. I controlli `Detective` lo riducono. |
+| **Scope (`S`)** | Indica se un attacco resta confinato nel componente colpito (**`Unchanged`**) oppure può "saltare" e compromettere altri sistemi/componenti (**`Changed`**). |
+| **Vector / Vettore CVSS** | La stringa compatta (es. `CVSS:3.1/AV:N/...`) che riassume tutte le scelte sui parametri tecnici e serve per la tracciabilità con altri tool o report. |
+
+---
+
+## 5. Evoluzioni future in roadmap *(non ancora attive)*
+
+Nel backlog del progetto sono previste alcune evoluzioni che verranno documentate in questa guida man mano che saranno rilasciate e validate sul campo:
+- Nuova **Priority a 6 livelli e Risk SLA Matrix** (allineata a *Req. 20* e notifiche ACN L. 90/2024).
+- **Selettore dello scenario operativo** (segnalazione esterna vs Penetration Test strutturato).
+- **Import multi-issue da Excel ServiceNow** e schede di contesto *System Mapping* / *Data Mapping*.
+- Espansione delle famiglie di domande nel Tab 2 e maggiore tracciabilità delle sotto-label CVSS nel verbale.
