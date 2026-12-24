@@ -1,7 +1,9 @@
 import json
 import re
+from collections import Counter
 from pathlib import Path
 
+from cvss import CVSS3
 from django.test import SimpleTestCase
 from rest_framework.test import APIClient
 
@@ -11,10 +13,14 @@ from api.engine import (
     METRIC_MITIGATION_RANK,
     MODIFIED_TO_BASE,
     calculate_real_risk,
+    canonicalize_lookup_key,
     clean_vulnerability_record,
+    get_servicenow_roundtrip_keys,
     is_valid_cvss3_vector,
     load_countermeasures_map,
     normalize_cwe_id,
+    repair_mojibake,
+    resolve_vulnerability_record,
     score_to_severity,
 )
 
@@ -101,6 +107,9 @@ def _match_countermeasures(vuln, countermeasures):
 
     matched_ids = set()
     for cm in countermeasures:
+        excludes = cm.get("exclude_keywords")
+        if isinstance(excludes, list) and any(_matches_keyword(text, kw) for kw in excludes):
+            continue
         affs = cm.get("cwe_affinity") or []
         if any((a or "").strip().lower() == "all" for a in affs):
             matched_ids.add(cm["id"])
@@ -165,6 +174,12 @@ class DataIntegrityTests(SimpleTestCase):
             self.assertTrue(cm.get("description"))
             self.assertIsInstance(cm.get("match_keywords"), list)
             self.assertGreater(len(cm["match_keywords"]), 0, f"Empty match_keywords on {cm_id}")
+            if "exclude_keywords" in cm:
+                excludes = cm["exclude_keywords"]
+                self.assertIsInstance(excludes, list, f"exclude_keywords must be a list on {cm_id}")
+                for kw in excludes:
+                    self.assertIsInstance(kw, str, f"exclude_keywords item must be str on {cm_id}")
+                    self.assertTrue(kw.strip(), f"Empty exclude_keywords item on {cm_id}")
 
             mods = (cm.get("cvss_impact") or {}).get("modified_metrics")
             self.assertIsInstance(mods, dict)
@@ -281,7 +296,7 @@ class DataIntegrityTests(SimpleTestCase):
             for r in raw_records
             if is_valid_cvss3_vector(r.get("cvss_vector"))
         ]
-        self.assertEqual(len(valid_cleaned), 185)
+        self.assertEqual(len(valid_cleaned), 275)
         for rec in valid_cleaned:
             self.assertNotEqual(len(rec.get("cwe_id", "")), 32)
             for field in ("id", "threat", "mitigation_description"):
@@ -294,6 +309,149 @@ class DataIntegrityTests(SimpleTestCase):
                     HTML_TAG_CHECK_RE.search(val),
                     f"Residual HTML tag in {rec['id']}.{field}: {val[:120]}",
                 )
+
+    def test_catalog_recovery_counts_cloud_baselines_and_zero_mojibake(self):
+        """TC-DATA-06: Verify catalog recovery source counts, Cloud/Cat. D baselines, zero mojibake, and Tab 1 placeholders."""
+        with (DATA_DIR / "sn_vul_app_vul_entry_cleaned.json").open("r", encoding="utf-8") as f:
+            raw_records = json.load(f).get("records", [])
+
+        self.assertEqual(len(raw_records), 284)
+
+        source_counts = Counter(r.get("cvss_vector_source") for r in raw_records)
+        self.assertEqual(source_counts["servicenow_native"], 185)
+        self.assertEqual(source_counts["servicenow_normalized"], 82)
+        self.assertEqual(source_counts["servicenow_truncated_reconstructed"], 2)
+        self.assertEqual(source_counts["po_approved_baseline"], 6)
+        self.assertEqual(source_counts["servicenow_unscorable"], 9)
+
+        valid_raw = [r for r in raw_records if is_valid_cvss3_vector(r.get("cvss_vector"))]
+        self.assertEqual(len(valid_raw), 275)
+
+        cloud_records = [r for r in raw_records if r.get("cvss_vector_source") == "po_approved_baseline"]
+        self.assertEqual(len(cloud_records), 6)
+        for rec in cloud_records:
+            self.assertTrue((rec.get("threat") or "").strip(), f"Cloud record missing threat: {rec.get('id')}")
+            self.assertEqual(rec.get("cvss_vector_raw"), "")
+            self.assertTrue(is_valid_cvss3_vector(rec.get("cvss_vector")))
+            self.assertEqual(float(CVSS3(rec["cvss_vector"]).base_score), float(rec["cvss_base_score"]))
+
+        cat_d_records = [
+            r for r in raw_records if r.get("cvss_vector_source") == "servicenow_truncated_reconstructed"
+        ]
+        self.assertEqual(len(cat_d_records), 2)
+        for rec in cat_d_records:
+            self.assertTrue(is_valid_cvss3_vector(rec.get("cvss_vector")))
+            self.assertEqual(float(CVSS3(rec["cvss_vector"]).base_score), float(rec["cvss_base_score"]))
+        self.assertEqual({float(r["cvss_base_score"]) for r in cat_d_records}, {7.5, 9.1})
+
+        mojibake_re = re.compile(r"(?:â€|Ã|\u00c2|\uFFFD)")
+        cleaned_records = [clean_vulnerability_record(r) for r in valid_raw]
+        self.assertEqual(len(cleaned_records), 275)
+        for rec in cleaned_records:
+            for field in (
+                "id",
+                "threat",
+                "mitigation_description",
+                "short_description",
+                "summary",
+                "cvss_vector_note",
+            ):
+                val = rec.get(field) or ""
+                self.assertIsNone(
+                    mojibake_re.search(val),
+                    f"Residual mojibake in {rec.get('id')}.{field}: {val[:120]}",
+                )
+
+        for placeholder in ("Reflected Cross-Site Scripting", "SQL Injection", "S3 Bucket"):
+            needle = placeholder.lower()
+            matches = [rec for rec in cleaned_records if needle in (rec.get("id") or "").lower()]
+            self.assertGreaterEqual(
+                len(matches),
+                1,
+                f"Tab 1 placeholder '{placeholder}' has zero matches in cleaned catalog",
+            )
+
+    def test_servicenow_roundtrip_resolution_and_export_keys(self):
+        """TC-DATA-07: Verify ServiceNow roundtrip lookup resolution, mojibake repair, export keys, and threat fallback."""
+        with (DATA_DIR / "sn_vul_app_vul_entry_cleaned.json").open("r", encoding="utf-8") as f:
+            raw_records = json.load(f).get("records", [])
+
+        cleaned_catalog = [
+            clean_vulnerability_record(r)
+            for r in raw_records
+            if is_valid_cvss3_vector(r.get("cvss_vector"))
+        ]
+
+        self.assertEqual(
+            repair_mojibake("Host Header Injection \u00e2\u20ac\u201c Browser Cache Poisoning"),
+            "Host Header Injection \u2013 Browser Cache Poisoning",
+        )
+        self.assertEqual(
+            repair_mojibake("Users\u00e2\u20ac\u2122 Password Hashes Displayed to Administrator"),
+            "Users\u2019 Password Hashes Displayed to Administrator",
+        )
+        self.assertEqual(
+            canonicalize_lookup_key("Users&#39; Password Hashes Displayed to Administrator"),
+            canonicalize_lookup_key("Users\u2019 Password Hashes Displayed to Administrator"),
+        )
+
+        by_sys_id = resolve_vulnerability_record("5a64fb76c3ee2a10592fd32f05013173", cleaned_catalog)
+        self.assertIsNotNone(by_sys_id)
+        self.assertEqual(by_sys_id["id"], "Host Header Injection - Browser Cache Poisoning")
+
+        by_raw_dash = resolve_vulnerability_record(
+            "Host Header Injection \u00e2\u20ac\u201c Browser Cache Poisoning", cleaned_catalog
+        )
+        self.assertIsNotNone(by_raw_dash)
+        self.assertEqual(by_raw_dash["id"], "Host Header Injection - Browser Cache Poisoning")
+
+        by_raw_apos = resolve_vulnerability_record(
+            "Users\u00e2\u20ac\u2122 Password Hashes Displayed to Administrator", cleaned_catalog
+        )
+        self.assertIsNotNone(by_raw_apos)
+        self.assertEqual(by_raw_apos["id"], "Users' Password Hashes Displayed to Administrator")
+
+        by_html_apos = resolve_vulnerability_record(
+            "Users&#39; Password Hashes Displayed to Administrator", cleaned_catalog
+        )
+        by_typo_apos = resolve_vulnerability_record(
+            "Users\u2019 Password Hashes Displayed to Administrator", cleaned_catalog
+        )
+        self.assertIsNotNone(by_html_apos)
+        self.assertIsNotNone(by_typo_apos)
+        self.assertEqual(by_html_apos["id"], "Users' Password Hashes Displayed to Administrator")
+        self.assertEqual(by_typo_apos["id"], "Users' Password Hashes Displayed to Administrator")
+
+        for empty_query in ("", "   ", None):
+            self.assertIsNone(resolve_vulnerability_record(empty_query, cleaned_catalog))
+
+        keys_dash = get_servicenow_roundtrip_keys(by_raw_dash)
+        self.assertEqual(keys_dash["sys_id"], "5a64fb76c3ee2a10592fd32f05013173")
+        self.assertEqual(
+            keys_dash["source_id_raw"],
+            "Host Header Injection \u00e2\u20ac\u201c Browser Cache Poisoning",
+        )
+
+        keys_apos = get_servicenow_roundtrip_keys(by_raw_apos)
+        self.assertEqual(keys_apos["sys_id"], "b7647f76c3ee2a10592fd32f050131af")
+        self.assertEqual(
+            keys_apos["source_id_raw"],
+            "Users\u00e2\u20ac\u2122 Password Hashes Displayed to Administrator",
+        )
+
+        s3_rec = resolve_vulnerability_record("Publicly Accessible S3 Bucket", cleaned_catalog)
+        self.assertIsNotNone(s3_rec)
+        keys_s3 = get_servicenow_roundtrip_keys(s3_rec)
+        self.assertEqual(keys_s3["cvss_vector_raw"], "")
+        self.assertEqual(keys_s3["sys_id"], "")
+        self.assertEqual(keys_s3["source_id_raw"], "Publicly Accessible S3 Bucket")
+
+        fallback_rec = clean_vulnerability_record({
+            "id": "Fallback Test",
+            "threat": "",
+            "short_description": "Test desc",
+        })
+        self.assertEqual(fallback_rec["threat"], "Test desc")
 
 
 class EngineUnitTests(SimpleTestCase):
@@ -476,13 +634,13 @@ class ApiEndpointTests(SimpleTestCase):
         self.client = APIClient()
 
     def test_get_data_filters_malformed_vectors_and_hex_cwes(self):
-        """TC-API-01: GET /api/data/ returns 185 valid cleaned vulnerabilities and 16 countermeasures."""
+        """TC-API-01: GET /api/data/ returns 275 valid cleaned vulnerabilities and 16 countermeasures."""
         resp = self.client.get("/api/data/")
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
 
         vulns = body["vulnerabilities"]
-        self.assertEqual(len(vulns), 185)
+        self.assertEqual(len(vulns), 275)
         for v in vulns:
             self.assertTrue(is_valid_cvss3_vector(v["cvss_vector"]))
             self.assertFalse(len(v["cwe_id"]) == 32)
@@ -707,3 +865,87 @@ class MatchingContractTests(SimpleTestCase):
             [],
             f"FA-02 false positive countermeasure matches detected: {failures}",
         )
+
+    def test_recovered_and_cloud_countermeasure_matching_with_excludes(self):
+        """TC-MATCH-05: Verify matching of recovered/Cloud records, exclude_keywords for CTRL-MFA, and Tab 2 routing."""
+        self.assertEqual(len(self.vulns_by_id), 275)
+
+        mfa_brute = _match_countermeasures(
+            self.vulns_by_id["Multi-Factor Authentication Brute-Forcing"], self.countermeasures
+        )
+        self.assertTrue({"CTRL-RATE-LIMIT", "CTRL-SIEM"}.issubset(mfa_brute))
+        self.assertNotIn("CTRL-MFA", mfa_brute)
+
+        reusable_mfa = _match_countermeasures(
+            self.vulns_by_id["Reusable Multi-Factor Authentication Code"], self.countermeasures
+        )
+        self.assertNotIn("CTRL-MFA", reusable_mfa)
+
+        jwt_none = _match_countermeasures(
+            self.vulns_by_id['JSON Web Token Allows "None" Algorithm'], self.countermeasures
+        )
+        self.assertTrue({"CTRL-DIG-SIGN", "CTRL-SIEM"}.issubset(jwt_none))
+
+        for storage_id in (
+            "Publicly Accessible S3 Bucket",
+            "Azure Storage Account Public Access",
+            "OCI Object Storage Public Visibility",
+        ):
+            matched = _match_countermeasures(self.vulns_by_id[storage_id], self.countermeasures)
+            self.assertTrue(
+                {"CTRL-ENC-REST", "CTRL-NET-SEG", "CTRL-SIEM"}.issubset(matched),
+                f"{storage_id} missing expected CMs (matched: {matched})",
+            )
+
+        iam_role = _match_countermeasures(
+            self.vulns_by_id["Overly Permissive IAM Role"], self.countermeasures
+        )
+        self.assertTrue({"CTRL-PAM", "CTRL-SIEM"}.issubset(iam_role))
+        self.assertNotIn("CTRL-NET-SEG", iam_role)
+
+        outbound_sg = _match_countermeasures(
+            self.vulns_by_id["Unrestricted Outbound Security Group"], self.countermeasures
+        )
+        self.assertTrue({"CTRL-NET-SEG", "CTRL-SIEM"}.issubset(outbound_sg))
+
+        priv_cloud_mfa = _match_countermeasures(
+            self.vulns_by_id["Missing MFA for Privileged Cloud Accounts"], self.countermeasures
+        )
+        self.assertTrue({"CTRL-PAM", "CTRL-SIEM"}.issubset(priv_cloud_mfa))
+        self.assertNotIn("CTRL-NET-SEG", priv_cloud_mfa)
+
+        for cloud_id in (
+            "Publicly Accessible S3 Bucket",
+            "Overly Permissive IAM Role",
+            "Unrestricted Outbound Security Group",
+            "Azure Storage Account Public Access",
+            "OCI Object Storage Public Visibility",
+        ):
+            self.assertEqual(
+                _detect_triage_family(self.vulns_by_id[cloud_id], self.families),
+                "cloud_misconfig",
+                f"{cloud_id} should route to cloud_misconfig in Tab 2",
+            )
+
+        self.assertEqual(
+            _detect_triage_family(
+                self.vulns_by_id["Missing MFA for Privileged Cloud Accounts"], self.families
+            ),
+            "auth_session",
+        )
+
+
+class FrontendContractTests(SimpleTestCase):
+    def test_frontend_app_vue_data_driven_excludes_and_alias_search(self):
+        """TC-UI-07: Static check on frontend/src/App.vue for data-driven excludes, alias search, and XSS hygiene."""
+        app_vue = BASE_DIR.parent / "frontend" / "src" / "App.vue"
+        if not app_vue.exists():
+            self.skipTest("frontend/src/App.vue not mounted inside backend container")
+
+        source = app_vue.read_text(encoding="utf-8")
+        self.assertNotIn("CTRL-MFA", source)
+        self.assertNotIn("v-html", source)
+        self.assertIn("exclude_keywords", source)
+        self.assertIn("normalizeSearchText", source)
+        self.assertIn("source_id_raw", source)
+        self.assertIn("source_aliases", source)

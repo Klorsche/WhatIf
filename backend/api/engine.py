@@ -44,6 +44,41 @@ BR_TAG_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 LI_START_TAG_RE = re.compile(r"<li(?:\s[^>]*)?>", re.IGNORECASE)
 BLOCK_END_TAG_RE = re.compile(r"</(?:p|div|li|ul|ol|h[1-6])>", re.IGNORECASE)
 HTML_TAG_RE = re.compile(r"</?[a-zA-Z][a-zA-Z0-9]*(?:\s[^>]*)?/?>")
+MOJIBAKE_LEAD_RE = re.compile(r"[\u00c2-\u00f4]")
+
+# WHATWG Windows-1252 / Latin-1 continuation byte reverse map (0x80..0xBF):
+# covers standard cp1252 glyphs (e.g. '€' -> 0x80, '™' -> 0x99, '“' -> 0x93)
+# as well as raw C1 control codepoints (\x80..\x9f, including \x81/\x8d/\x8f/\x90/\x9d).
+_CP1252_CONT_MAP = {
+    bytes([b]).decode("cp1252"): b
+    for b in range(0x80, 0xC0)
+    if b not in (0x81, 0x8D, 0x8F, 0x90, 0x9D)
+}
+for _c1_byte in range(0x80, 0xA0):
+    _CP1252_CONT_MAP[chr(_c1_byte)] = _c1_byte
+
+_CANONICAL_PUNCT_TABLE = str.maketrans({
+    "\xa0": " ",
+    "\u2018": "'",
+    "\u2019": "'",
+    "\u201a": "'",
+    "\u201b": "'",
+    "\u02bc": "'",
+    "\u00b4": "'",
+    "`": "'",
+    "\u201c": '"',
+    "\u201d": '"',
+    "\u201e": '"',
+    "\u00ab": '"',
+    "\u00bb": '"',
+    "\u2010": "-",
+    "\u2011": "-",
+    "\u2012": "-",
+    "\u2013": "-",
+    "\u2014": "-",
+    "\u2015": "-",
+    "\u2212": "-",
+})
 
 _CM_CACHE = {"path": None, "mtime": None, "data": {}}
 
@@ -116,9 +151,101 @@ def normalize_cwe_id(raw_cwe):
     return "", None
 
 
+def _repair_mojibake_once(text):
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        lead = ord(ch)
+        if 0xC2 <= lead <= 0xDF:
+            seq_len = 2
+        elif 0xE0 <= lead <= 0xEF:
+            seq_len = 3
+        elif 0xF0 <= lead <= 0xF4:
+            seq_len = 4
+        else:
+            out.append(ch)
+            i += 1
+            continue
+
+        if i + seq_len <= n and all(text[i + k] in _CP1252_CONT_MAP for k in range(1, seq_len)):
+            # Guard against accented Latin word endings (ä..é) immediately followed by
+            # two Windows-1252 typographic dashes/quotes decoding into a CJK ideograph.
+            if (
+                seq_len == 3
+                and 0xE4 <= lead <= 0xE9
+                and i > 0
+                and text[i - 1].isalpha()
+                and ord(text[i + 1]) > 0xFF
+                and ord(text[i + 2]) > 0xFF
+            ):
+                out.append(ch)
+                i += 1
+                continue
+
+            raw_bytes = bytes(
+                [lead, *(_CP1252_CONT_MAP[text[i + k]] for k in range(1, seq_len))]
+            )
+            try:
+                decoded = raw_bytes.decode("utf-8")
+            except UnicodeDecodeError:
+                decoded = None
+
+            if decoded is not None and not any(0x80 <= ord(c) <= 0x9F for c in decoded):
+                out.append(decoded)
+                i += seq_len
+                continue
+
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def repair_mojibake(text):
+    """Deterministically repair UTF-8 byte sequences misdecoded as cp1252/latin-1."""
+    if not isinstance(text, str) or not text:
+        return ""
+    current = text
+    for _ in range(2):
+        if not MOJIBAKE_LEAD_RE.search(current):
+            break
+        repaired = _repair_mojibake_once(current)
+        if repaired == current:
+            break
+        current = repaired
+    return current
+
+
+def _unescape_html_stabilized(text, max_passes=2):
+    current = text
+    for _ in range(max_passes):
+        unescaped = html.unescape(current)
+        if unescaped == current:
+            break
+        current = unescaped
+    return current
+
+
+def canonicalize_lookup_key(text):
+    """Produce an idempotent canonical lookup key tolerant to mojibake, HTML entities, and Unicode punctuation."""
+    if not isinstance(text, str) or not text:
+        return ""
+    val = repair_mojibake(text)
+    val = _unescape_html_stabilized(val, max_passes=2)
+    val = repair_mojibake(val)
+    val = val.translate(_CANONICAL_PUNCT_TABLE).lower()
+    return re.sub(r"\s+", " ", val).strip()
+
+
 def sanitize_text_field(val):
-    """Unescape HTML entities, strip HTML markup tags, and normalize whitespace/newlines."""
-    text = html.unescape(val).replace("\xa0", " ")
+    """Repair mojibake, unescape HTML entities, strip HTML markup tags, and normalize whitespace/newlines."""
+    if not isinstance(val, str) or not val:
+        return ""
+    text = repair_mojibake(val)
+    text = _unescape_html_stabilized(text, max_passes=2)
+    text = repair_mojibake(text)
+    text = text.replace("\xa0", " ")
     text = BR_TAG_RE.sub("\n", text)
     text = LI_START_TAG_RE.sub("- ", text)
     text = BLOCK_END_TAG_RE.sub("\n", text)
@@ -131,18 +258,170 @@ def sanitize_text_field(val):
 
 
 def clean_vulnerability_record(record):
-    """Return a shallow-copied vulnerability record with normalized CWE and sanitized text."""
+    """Return a shallow-copied vulnerability record with preserved roundtrip metadata, normalized CWE, and sanitized text."""
     item = dict(record)
-    cwe_code, cwe_sys_id = normalize_cwe_id(item.get("cwe_id", ""))
+
+    raw_source_id = item.get("source_id_raw")
+    if not isinstance(raw_source_id, str) or not raw_source_id:
+        orig_id = record.get("id")
+        item["source_id_raw"] = orig_id if isinstance(orig_id, str) else ""
+
+    had_cwe_sys_id = "cwe_sys_id" in item
+    existing_cwe_sys_id = item.get("cwe_sys_id") if isinstance(item.get("cwe_sys_id"), str) else ""
+    cwe_code, extracted_cwe_sys_id = normalize_cwe_id(item.get("cwe_id", ""))
     item["cwe_id"] = cwe_code
-    if cwe_sys_id:
-        item["cwe_sys_id"] = cwe_sys_id
+    resolved_cwe_sys_id = extracted_cwe_sys_id or existing_cwe_sys_id
+    if resolved_cwe_sys_id:
+        item["cwe_sys_id"] = resolved_cwe_sys_id
+    elif had_cwe_sys_id:
+        item["cwe_sys_id"] = ""
+
+    if isinstance(item.get("source_aliases"), list):
+        item["source_aliases"] = list(item["source_aliases"])
+
+    note_val = item.get("cvss_vector_note")
+    if isinstance(note_val, str) and note_val:
+        item["cvss_vector_note"] = sanitize_text_field(note_val)
 
     for field in ("id", "threat", "mitigation_description", "short_description", "summary"):
         val = item.get(field)
         if isinstance(val, str) and val:
             item[field] = sanitize_text_field(val)
+
+    threat_val = item.get("threat")
+    short_desc_val = item.get("short_description")
+    if (
+        (not isinstance(threat_val, str) or not threat_val.strip())
+        and isinstance(short_desc_val, str)
+        and short_desc_val.strip()
+    ):
+        item["threat"] = short_desc_val
+
     return item
+
+
+def get_servicenow_roundtrip_keys(record):
+    """Extract lossless ServiceNow roundtrip keys (preserving empty cvss_vector_raw on Cloud records)."""
+    if not isinstance(record, dict):
+        return {
+            "sys_id": "",
+            "source_id_raw": "",
+            "cvss_vector_raw": "",
+            "cwe_sys_id": "",
+        }
+
+    sys_id = record.get("sys_id")
+    raw_source_id = record.get("source_id_raw")
+    fallback_id = record.get("id")
+
+    if "cvss_vector_raw" in record and record["cvss_vector_raw"] is not None:
+        cvss_raw = record["cvss_vector_raw"] if isinstance(record["cvss_vector_raw"], str) else str(record["cvss_vector_raw"])
+    else:
+        fallback_vec = record.get("cvss_vector")
+        cvss_raw = fallback_vec if isinstance(fallback_vec, str) else ""
+
+    existing_cwe_sys = record.get("cwe_sys_id")
+    if isinstance(existing_cwe_sys, str) and existing_cwe_sys:
+        cwe_sys_id = existing_cwe_sys
+    else:
+        cwe_sys_id = normalize_cwe_id(record.get("cwe_id", ""))[1] or ""
+
+    return {
+        "sys_id": sys_id if isinstance(sys_id, str) else "",
+        "source_id_raw": (
+            raw_source_id
+            if isinstance(raw_source_id, str) and raw_source_id != ""
+            else (fallback_id if isinstance(fallback_id, str) else "")
+        ),
+        "cvss_vector_raw": cvss_raw,
+        "cwe_sys_id": cwe_sys_id,
+    }
+
+
+def resolve_vulnerability_record(query, catalog):
+    """
+    Resolve a vulnerability record across 4 sequential passes over the full catalog:
+    1. Non-empty sys_id (case-insensitive)
+    2. source_id_raw (exact, then case-insensitive)
+    3. id (exact, then case-insensitive)
+    4. source_aliases (exact/case-insensitive), then canonicalize_lookup_key across (id, source_id_raw, *source_aliases)
+    """
+    if not isinstance(query, str) or not catalog:
+        return None
+    q = query.strip()
+    if not q:
+        return None
+    records = [r for r in catalog if isinstance(r, dict)]
+    if not records:
+        return None
+
+    q_low = q.lower()
+
+    # Pass 1: sys_id (never match empty sys_id)
+    for rec in records:
+        rec_sys = rec.get("sys_id")
+        if isinstance(rec_sys, str):
+            rec_sys_clean = rec_sys.strip()
+            if rec_sys_clean and rec_sys_clean.lower() == q_low:
+                return rec
+
+    # Pass 2: source_id_raw (exact first, then case-insensitive)
+    for rec in records:
+        raw_id = rec.get("source_id_raw")
+        if isinstance(raw_id, str):
+            raw_id_clean = raw_id.strip()
+            if raw_id_clean and raw_id_clean == q:
+                return rec
+    for rec in records:
+        raw_id = rec.get("source_id_raw")
+        if isinstance(raw_id, str):
+            raw_id_clean = raw_id.strip()
+            if raw_id_clean and raw_id_clean.lower() == q_low:
+                return rec
+
+    # Pass 3: id (exact first, then case-insensitive)
+    for rec in records:
+        rec_id = rec.get("id")
+        if isinstance(rec_id, str):
+            rec_id_clean = rec_id.strip()
+            if rec_id_clean and rec_id_clean == q:
+                return rec
+    for rec in records:
+        rec_id = rec.get("id")
+        if isinstance(rec_id, str):
+            rec_id_clean = rec_id.strip()
+            if rec_id_clean and rec_id_clean.lower() == q_low:
+                return rec
+
+    # Pass 4: source_aliases (exact/case-insensitive), then canonicalize_lookup_key
+    for rec in records:
+        aliases = rec.get("source_aliases")
+        if isinstance(aliases, (list, tuple)):
+            for alias in aliases:
+                if isinstance(alias, str):
+                    alias_clean = alias.strip()
+                    if alias_clean and alias_clean == q:
+                        return rec
+    for rec in records:
+        aliases = rec.get("source_aliases")
+        if isinstance(aliases, (list, tuple)):
+            for alias in aliases:
+                if isinstance(alias, str):
+                    alias_clean = alias.strip()
+                    if alias_clean and alias_clean.lower() == q_low:
+                        return rec
+
+    q_canon = canonicalize_lookup_key(q)
+    if q_canon:
+        for rec in records:
+            aliases = rec.get("source_aliases")
+            alias_list = aliases if isinstance(aliases, (list, tuple)) else ()
+            for cand in (rec.get("id"), rec.get("source_id_raw"), *alias_list):
+                if isinstance(cand, str) and cand:
+                    if canonicalize_lookup_key(cand) == q_canon:
+                        return rec
+
+    return None
 
 
 def score_to_severity(score):

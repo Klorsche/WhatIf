@@ -210,6 +210,10 @@ const matchedCountermeasures = computed(() => {
   ].join(' ').toLowerCase()
 
   return countermeasures.value.filter(cm => {
+    // 0. Data-driven exclusion guard (evaluated before cwe_affinity and match_keywords)
+    const excludes = Array.isArray(cm.exclude_keywords) ? cm.exclude_keywords : []
+    if (excludes.some(kw => matchesKeyword(text, kw))) return false
+
     const affs = cm.cwe_affinity || []
     // 1. Universal controls (e.g. Detective SIEM)
     if (affs.some(a => a.trim().toLowerCase() === 'all')) return true
@@ -266,15 +270,48 @@ const fetchInitialData = async () => {
   }
 }
 
-// Search autocomplete
+// Normalize search strings for round-trip matching against raw ServiceNow mojibake & Unicode punctuation
+const normalizeSearchText = (str) => {
+  if (typeof str !== 'string') return ''
+  return str
+    .replace(/\u00e2\u20ac\u2122/g, "'")   // â€™
+    .replace(/\u00e2\u20ac\u02dc/g, "'")   // â€˜
+    .replace(/\u00e2\u20ac\u201c/g, '-')   // â€“
+    .replace(/\u00e2\u20ac\u201d/g, '-')   // â€”
+    .replace(/\u00e2\u20ac\u0153/g, '"')   // â€œ
+    .replace(/\u00e2\u20ac\u009d/g, '"')   // â€\u009d
+    .replace(/\u00e2\u20ac\u00a6/g, '...') // â€¦
+    .replace(/\u00c2\u00a0/g, ' ')         // Â\u00a0
+    .replace(/[\u2018\u2019\u201a\u201b\u02bc\u00b4]/g, "'")
+    .replace(/[\u201c\u201d\u201e\u00ab\u00bb]/g, '"')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+// Search autocomplete (supports raw ServiceNow strings & aliases while displaying clean names)
 const searchVuln = (event) => {
   setTimeout(() => {
-    if (!event.query.trim().length) {
+    const rawQuery = (event.query || '').trim().toLowerCase()
+    const normQuery = normalizeSearchText(event.query || '')
+
+    if (!rawQuery.length) {
       filteredVulns.value = [...vulnerabilities.value]
     } else {
       filteredVulns.value = vulnerabilities.value.filter((vuln) => {
-        const searchName = vuln.name || vuln.id || ''
-        return searchName.toLowerCase().includes(event.query.toLowerCase())
+        const candidates = [
+          vuln.name,
+          vuln.id,
+          vuln.source_id_raw,
+          ...(Array.isArray(vuln.source_aliases) ? vuln.source_aliases : [])
+        ]
+        return candidates.some((cand) => {
+          if (typeof cand !== 'string' || !cand) return false
+          if (cand.toLowerCase().includes(rawQuery)) return true
+          if (normQuery && normalizeSearchText(cand).includes(normQuery)) return true
+          return false
+        })
       })
     }
   }, 200)

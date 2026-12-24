@@ -43,7 +43,7 @@
 
 | ID | Titolo | Priorità | Dipende da | Stato | Sforzo stimato |
 |---|---|---|---|---|---|
-| `IDEA-07` | **Bonifica Catalogo Vulnerabilità**: recupero record Cloud e vettori senza prefisso `CVSS:3.0/` | `P1` | — | `Pronta` | Basso |
+| `IDEA-07` | **Bonifica Catalogo Vulnerabilità**: recupero record Cloud e vettori senza prefisso `CVSS:3.0/` + Round-Trip ServiceNow | `P1` | — | `Validata` | Basso |
 | `IDEA-08` | **Tracciabilità Completa nel Verbale**: vettore catalogo originario + sotto-label CVSS scelte in Tab 1 | `P2` | — | `Pronta` | Basso |
 | `IDEA-09` | **Espansione Famiglie Domande Triage (Tab 2)**: CSRF/Cookie, IDOR/Access Control, RCE, TLS/Crypto, Secrets | `P2` | — | `Inbox` | Basso-Medio |
 | `IDEA-10` | **Ricerca CWE-xxx in Tab 1 & Debounce/Consolidamento Chiamate `/api/calculate/`** | `P2` | — | `Pronta` | Basso |
@@ -122,7 +122,7 @@
 ### `IDEA-02` — Schede di Contesto Asset: System Mapping & Data Mapping
 - **Origine**: Richiesta Product Owner (fonti #2 e #3 da ServiceNow).
 - **Obiettivo**: Integrare nel modello di rischio (e in UI) le due schede strutturate dell'asset target:
-  - **System Mapping (Security Posture)**: perimetro/esposizione, architettura, criticità di business/Tier, controlli di piattaforma già attivi (es. WAF, MFA, segmentazione, hardening, SIEM), ereditabili da ServiceNow quando la scheda è compilata.
+  - **System Mapping (Security Posture)**: perimetro/esposizione (inclusa distinzione **Cloud Pubblico vs Cloud Interno / VPC privata** per eventuale attenuazione `AV` quando l'asset non è esposto su Internet), architettura, criticità di business/Tier, controlli di piattaforma già attivi (es. WAF, MFA, segmentazione, hardening, SIEM), ereditabili da ServiceNow quando la scheda è compilata.
   - **Data Mapping (Dati & Privacy)**: tipologie di dati trattati, distinzione tra **dati di cui il sistema è Master** vs **dati semplicemente contenuti/replicati**, rischio privacy (GDPR/PII/PCI/segreti) → traduzione diretta sui Security Requirements CVSS 3.1 (`CR`, `IR`, `AR`) e sull'impatto dati.
   - Gestione esplicita dello stato *"Scheda compilata / parziale / assente"* (senza penalizzare o falsare il calcolo quando manca).
   - Valorizzazione/assorbimento del questionario già esistente `backend/data/context_questions.json`.

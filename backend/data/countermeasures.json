@@ -113,7 +113,11 @@
         "ntp",
         "service enumeration",
         "tns listener",
-        "recovery mode"
+        "recovery mode",
+        "security group",
+        "s3 bucket",
+        "storage account",
+        "object storage"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -258,7 +262,14 @@
         "residual_risk_handling": "Protezione contro password reuse e credential stuffing",
         "attack_surface_reduction": "Neutralizzazione della maggioranza dei vettori di phishing convenzionale"
       },
-      "control_differentiation_note": "Preventive: Nega l'emissione del token di sessione autenticata in mancanza del secondo fattore valido."
+      "control_differentiation_note": "Preventive: Nega l'emissione del token di sessione autenticata in mancanza del secondo fattore valido.",
+      "exclude_keywords": [
+        "multi-factor authentication brute",
+        "mfa brute",
+        "2fa brute",
+        "reusable multi-factor",
+        "reusable mfa"
+      ]
     },
     {
       "id": "CTRL-PAM",
@@ -287,7 +298,9 @@
         "recovery mode",
         "hardcoded secrets",
         "reused secrets",
-        "ssh"
+        "ssh",
+        "iam role",
+        "privileged cloud"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -330,7 +343,8 @@
         "runtime abuse",
         "denial of service",
         "dos",
-        "mail functionality"
+        "mail functionality",
+        "brute-forcing"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -376,7 +390,9 @@
         "coredump",
         "s3",
         "bucket",
-        "production data leakage"
+        "production data leakage",
+        "storage account",
+        "object storage"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -490,7 +506,8 @@
         "spoofing",
         "dnssec",
         "session token",
-        "random number"
+        "random number",
+        "json web token"
       ],
       "cvss_impact": {
         "modified_metrics": {
