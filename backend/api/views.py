@@ -68,6 +68,7 @@ def calculate_risk(request):
     technical_answers = data.get("technical_answers")
     if technical_answers is None:
         technical_answers = data.get("context_answers")
+    catalog_vector = data.get("catalog_vector", None)
 
     if not vector:
         return Response({"error": "Missing cvss_vector"}, status=400)
@@ -78,7 +79,16 @@ def calculate_risk(request):
             status=400,
         )
 
-    result = calculate_real_risk(vector, active_cms, technical_answers)
+    if "catalog_vector" in data and catalog_vector is not None:
+        if not isinstance(catalog_vector, str) or not is_valid_cvss3_vector(catalog_vector):
+            return Response({"error": "Invalid catalog_vector"}, status=400)
+
+    result = calculate_real_risk(
+        vector,
+        active_cms,
+        technical_answers,
+        catalog_vector_str=catalog_vector,
+    )
     if "error" in result:
         return Response(result, status=400)
     return Response(result)

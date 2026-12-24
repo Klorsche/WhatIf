@@ -20,13 +20,13 @@ Nei tavoli di triage capita spesso che:
 
 ### La Barra in Alto (sempre visibile)
 Appena selezioni una vulnerabilità, nella barra superiore vedi in tempo reale **4 indicatori**:
-- **`Base CVSS`**: il punteggio teorico di partenza della vulnerabilità.
-- **`Contextualized`**: il punteggio ricalcolato dopo le contromisure attive.
+- **`Base CVSS`** *(diventa **`Catalogo → Tab 1`** se modifichi almeno una metrica nel Tab 1)*: il punteggio teorico di partenza della vulnerabilità, e l'eventuale punteggio ricalcolato dopo la profilazione operativa.
+- **`Contextualized`**: il punteggio finale dopo profilazione Tab 1 e contromisure attive Tab 3.
   - Rosso (`9.0 – 10.0`): Critical
   - Arancione (`7.0 – 8.9`): High
   - Giallo (`4.0 – 6.9`): Medium
   - Verde (`0.0 – 3.9`): Low / Informational
-- **`Delta`**: quanto si è ridotto il rischio rispetto al punteggio base (es. `-1.8`).
+- **`Delta`**: la variazione complessiva rispetto al punteggio di catalogo, con il segno corretto (**`-`** verde se il rischio scende, **`+`** rosso se sale, **`0.0`** grigio se invariato).
 - **`Priorità`**: la fascia di intervento attuale da **`P1`** a **`P4`**.
 
 Sulla destra della barra dei Tab trovi anche il pulsante rapido **`Copia Verbale`**, sempre disponibile.
@@ -90,11 +90,17 @@ Qui vedi inizialmente **solo le contromisure pertinenti** alla vulnerabilità se
 
 È la schermata conclusiva da proiettare o leggere prima di chiudere la riunione:
 - **Cerchio del `Contextualized Severity Score`**: punteggio finale e fascia (`Critical`, `High`, `Medium`, `Low`, `None`).
-- **3 riquadri di confronto**: `Base CVSS`, `Riduzione Reale` (da contromisure attive) e `Priorità Concordata` (`P1`–`P4`).
+- **3 riquadri di confronto**:
+  - **`Base CVSS (Catalogo)`** *(oppure **`Base CVSS (Catalogo → Tab 1)`** con `Delta Tab 1` se hai modificato metriche nel Tab 1; altrimenti vedi *"Confermato in Tab 1"*).*
+  - **`Delta Contromisure`** *(oppure **`Delta Complessivo`** se hai modificato il Tab 1, con la scomposizione chiara **`Tab 1: ... | Tab 3: ...`**).* Il segno mostra **`-`** se il rischio scende, **`+`** se sale, **`0.0`** se invariato.
+  - **`Priorità Concordata`** (`P1`–`P4`).
 - **`Guida Operativa Ingegneria`**: indicazione concreta coerente con il punteggio e le mitigazioni attive (incluso il caso **`0.0`**, trattato come finding informativo **`P4 - Informational / None`** senza urgenze fittizie).
-- **`Tracciabilità Tecnica dei Vettori CVSS`**: mostra sia il vettore base sia il vettore ambientale modificato, più l'elenco **`Effetti delle Contromisure Attive`**.
+- **`Tracciabilità Tecnica dei Vettori CVSS`**:
+  - Mostra sempre il **`Vettore Base di Catalogo`**: se non hai toccato le metriche nel Tab 1, compare il badge verde **`Confermato invariato in Tab 1`**.
+  - Se nel Tab 1 hai modificato almeno una metrica (es. `AV` da `Network` ad `Adjacent`), compare il riquadro ambra **`Vettore Base Profilato (Tab 1)`** con il punteggio ricalcolato, il `Delta Tab 1` e i **chip riassuntivi** delle metriche cambiate insieme alla sotto-opzione operativa scelta (es. `AV: N → A — Corporate VPN / Tunnel Gateway`).
+  - Mostra il **`Vettore Ambientale Modificato`** e l'elenco **`Effetti delle Contromisure Attive`**.
 - **`Riscontri Tecnici della Condivisione`**: riepiloga le risposte registrate nel Tab 2.
-- Pulsante **`Copia Verbale per Ingegneria`**: copia il riassunto completo in formato ordinato, pronto da incollare in **Jira**, **Confluence** o in un'email di follow-up.
+- Pulsante **`Copia Verbale per Ingegneria`**: copia il riassunto completo in formato Markdown ordinato, pronto da incollare in **Jira**, **Confluence** o per evidenza **Audit**. Oltre al confronto **Catalogo → Tab 1 → Ambientale** e al **`Delta Complessivo vs Catalogo`**, il verbale include ora la sezione **`Profilazione Operativa CVSS (Tab 1)`** con tutte e 8 le metriche e la relativa sotto-label operativa scelta (anche quando la lettera CVSS è rimasta invariata ma hai selezionato una descrizione più precisa, come *Internal Routable LAN*).
 
 #### Come leggere le Priorità attuali (`P1`–`P4`)
 - **`P1 - Critical Priority`** (score `9.0 – 10.0`): intervento immediato / hotfix o contenimento perimetrale prioritario.
@@ -158,4 +164,4 @@ Nel backlog del progetto sono previste alcune evoluzioni che verranno documentat
 - Nuova **Priority a 6 livelli e Risk SLA Matrix** (allineata a *Req. 20* e notifiche ACN L. 90/2024).
 - **Selettore dello scenario operativo** (segnalazione esterna vs Penetration Test strutturato).
 - **Import multi-issue da Excel ServiceNow** e schede di contesto *System Mapping* / *Data Mapping*.
-- Espansione delle famiglie di domande nel Tab 2 e maggiore tracciabilità delle sotto-label CVSS nel verbale.
+- Espansione delle famiglie di domande nel Tab 2.

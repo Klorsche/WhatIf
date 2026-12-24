@@ -30,6 +30,7 @@
 
 | ID | Titolo | Priorità | Dipende da | Stato | Sforzo stimato |
 |---|---|---|---|---|---|
+| `IDEA-15` | **Tab 2 Attivo ↔ Tab 3**: auto-attivazione contromisure da Mitiganti, Aggravanti real-time su score/delta & Reset risposte | `P1` | `IDEA-08` | `Pronta` | Medio |
 | `IDEA-13` | **Modello di Priority a 6 Livelli & Risk SLA Matrix (Req. 20 — 2LoD & Legge 90/2024 ACN)** | `P1` | — | `Analisi` | Medio |
 | `IDEA-14` | **Selettore Scenario Operativo** (Segnalazione Esterna/Destrutturata vs Penetration Test Strutturato) | `P1` | `IDEA-13` | `Analisi` | Basso-Medio |
 | `IDEA-01` | **Nuovi Output di Rischio**: Impatto Tecnico, Indice di Probabilità e Priority Raffinata (su 6 livelli) | `P1` | `IDEA-13` | `Analisi` | Medio |
@@ -44,7 +45,7 @@
 | ID | Titolo | Priorità | Dipende da | Stato | Sforzo stimato |
 |---|---|---|---|---|---|
 | `IDEA-07` | **Bonifica Catalogo Vulnerabilità**: recupero record Cloud e vettori senza prefisso `CVSS:3.0/` + Round-Trip ServiceNow | `P1` | — | `Validata` | Basso |
-| `IDEA-08` | **Tracciabilità Completa nel Verbale**: vettore catalogo originario + sotto-label CVSS scelte in Tab 1 | `P2` | — | `Pronta` | Basso |
+| `IDEA-08` | **Tracciabilità Completa nel Verbale**: vettore catalogo originario + sotto-label CVSS scelte in Tab 1 | `P2` | — | `Validata` | Basso |
 | `IDEA-09` | **Espansione Famiglie Domande Triage (Tab 2)**: CSRF/Cookie, IDOR/Access Control, RCE, TLS/Crypto, Secrets | `P2` | — | `Inbox` | Basso-Medio |
 | `IDEA-10` | **Ricerca CWE-xxx in Tab 1 & Debounce/Consolidamento Chiamate `/api/calculate/`** | `P2` | — | `Pronta` | Basso |
 | `IDEA-11` | **Refactor Modulare di `App.vue`** (componenti separati per Tab prima di aggiungere nuove schermate) | `P2` | — | `Pronta` | Medio |
@@ -53,6 +54,18 @@
 ---
 
 ## Schede di Dettaglio delle Idee
+
+### `IDEA-15` — Tab 2 Attivo ↔ Tab 3: Auto-Attivazione Contromisure, Aggravanti Real-Time & Reset Risposte
+- **Origine**: Feedback sul campo del Product Owner (25/12/2026) durante il test live di `IDEA-08`.
+- **Obiettivo**: Rendere le risposte del **Tab 2 (`Domande Triage Ingegneria`)** pienamente operative e bidirezionali sul calcolo del rischio in tempo reale:
+  1. **Reset / Deselezione singola risposta (Tab 2)**: cliccando nuovamente sull'opzione già selezionata (toggle) o su un pulsante *"Azzera risposta"*, l'utente può rimuovere una risposta selezionata per errore (ripristinando immediatamente lo stato precedente di contromisure e punteggio).
+  2. **Auto-attivazione / auto-disattivazione contromisure (Mitiganti Tab 2 → Tab 3)**: ogni opzione `Mitigante` in `backend/data/technical_triage_questions.json` può dichiarare in modo data-driven le contromisure collegate (es. `linked_countermeasures: ["CTRL-MFA"]`). Quando selezionata, abilita automaticamente la contromisura in Tab 3 (con chiara tracciabilità `"Attivata da Tab 2"`); quando deselezionata o sostituita, la disattiva automaticamente **senza** interferire con contromisure accese manualmente in Tab 3.
+  3. **Impatto real-time delle Aggravanti (Tab 2 → Score & Delta)**: le opzioni `Aggravante` possono dichiarare in modo data-driven modificatori aggravanti (validati da `01-cyber-functional-analyst` e stress-testati da `08-security-architect`) che aggiornano in tempo reale il punteggio contestualizzato e il Delta (con segno `+` e colore rosso quando aggravano il rischio), preservando la regola aurea che le *contromisure difensive* non peggiorino mai lo score.
+- **Criterio di verifica sul campo**:
+  - Su `No Method to Change Password`, selezionare in Tab 2 *"MFA Obbligatorio su tutti gli utenti"* → `CTRL-MFA` si accende automaticamente in Tab 3 e lo score scende subito `5.3 → 3.7` (Delta `-1.6`); deselezionando la risposta in Tab 2, `CTRL-MFA` si spegne e lo score torna a `5.3` (`Delta 0.0`).
+  - Selezionando un'opzione `Aggravante` in Tab 2 (es. *Sessione in LocalStorage senza HttpOnly* o *IMDSv1 Abilitato*), lo score contestualizzato e il Delta si aggiornano immediatamente verso l'alto riflettendo il rischio reale.
+
+---
 
 ### `IDEA-13` — Modello di Priority a 6 Livelli & Risk SLA Matrix (Req. 20 — 2LoD)
 - **Origine**: Requisito di processo aziendale **`Req. 20 — Prioritization Criteria and Risk SLA Matrix`** (validazione Second Line of Defence — 2LoD).

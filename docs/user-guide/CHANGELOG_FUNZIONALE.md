@@ -31,10 +31,27 @@ Le fondamenta del tool garantiscono valutazioni trasparenti, difendibili e pront
 
 ---
 
+## `IDEA-08` — Tracciabilità Completa nel Verbale & Tab 4 *(Validata)*
+
+### Cosa è stato migliorato (in parole semplici)
+- **Confronto trasparente tra Catalogo, Profilazione Tab 1 e Contromisure Tab 3**:
+  - Se nel **Tab 1** non modifichi le metriche CVSS di partenza, sia il **Tab 4** sia il Verbale mostrano il **`Vettore Base di Catalogo`** con la dicitura chiara **`Confermato invariato in Tab 1`**.
+  - Se nel **Tab 1** sposti una o più metriche per adattarle al contesto reale (es. **`AV`** da `Network` ad `Adjacent` per un cloud interno, oppure alzi la Confidenzialità), sia la **barra in alto** sia il **Tab 4** passano a mostrare **`Catalogo → Tab 1`**, il **`Delta Complessivo`** con il segno corretto (**`-`** se il rischio scende, **`+`** se sale, **`0.0`** se invariato) scomposto tra **`Tab 1`** (profilazione) e **`Tab 3`** (contromisure), e i **chip riassuntivi** delle metriche cambiate con la sotto-opzione operativa scelta (es. `AV: N → A — Corporate VPN / Tunnel Gateway`).
+- **Verbale Markdown completo e pronto per Audit / Jira / Confluence**: il testo copiato con **`Copia Verbale`** include ora la nuova sezione **`Profilazione Operativa CVSS (Tab 1)`** con tutte e 8 le metriche e le relative sotto-label operative scelte (anche quando la lettera CVSS non è cambiata, ma hai scelto una descrizione più precisa come *Internal Routable LAN*), oltre al confronto completo **Catalogo → Tab 1 → Ambientale**.
+
+### Come provarlo subito
+1. Seleziona una vulnerabilità nel **Tab `1. Profilazione & CVSS`** (es. `S3 Bucket` o una voce web).
+2. Vai subito al **Tab `4. Sintesi & Verbale`**: vedrai il badge **`Confermato invariato in Tab 1`** accanto al **`Vettore Base di Catalogo`**.
+3. Torna al **Tab 1**, sposta **`AV`** da `Network` ad `Adjacent` e scegli una sotto-opzione descrittiva (es. una rete interna o VPN).
+4. Torna al **Tab 4** (e guarda la barra in alto): vedrai **`Catalogo → Tab 1`**, il **`Delta Complessivo`** scomposto tra **`Tab 1`** e **`Tab 3`**, e il chip riepilogativo della metrica cambiata.
+5. Clicca **`Copia Verbale per Ingegneria`** e incolla in una nota o in Jira: troverai la sezione **`Profilazione Operativa CVSS (Tab 1)`** con tutte e 8 le metriche documentate.
+
+---
+
 ## Prossimi passi in roadmap *(non ancora attivi)*
 
 Tra le idee già censite nel backlog (non ancora rilasciate in questa versione) ci sono:
 - Passaggio dalla scala **`P1`–`P4`** alla **Priority a 6 livelli con Risk SLA Matrix** (*Req. 20* / notifiche ACN L. 90/2024).
 - **Selettore di scenario** (segnalazione esterna vs Penetration Test strutturato).
 - **Import Excel multi-issue da ServiceNow** con schede *System Mapping* e *Data Mapping*.
-- Nuove famiglie di domande nel Tab 2 e arricchimento del verbale con le sotto-label scelte nel Tab 1.
+- Nuove famiglie di domande nel Tab 2.

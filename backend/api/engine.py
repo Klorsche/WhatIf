@@ -297,6 +297,14 @@ def clean_vulnerability_record(record):
     ):
         item["threat"] = short_desc_val
 
+    if is_valid_cvss3_vector(item.get("cvss_vector")):
+        catalog_base_score = float(CVSS3(item["cvss_vector"]).base_score)
+        item["catalog_base_score"] = catalog_base_score
+        item["catalog_severity_rating"] = score_to_severity(catalog_base_score)
+    else:
+        item["catalog_base_score"] = None
+        item["catalog_severity_rating"] = ""
+
     return item
 
 
@@ -436,6 +444,13 @@ def score_to_severity(score):
     return "None"
 
 
+def _round_delta(val):
+    rounded = round(val, 1)
+    if rounded == 0.0:
+        return 0.0
+    return rounded
+
+
 def _metric_rank(base_metric, value):
     return METRIC_MITIGATION_RANK.get(base_metric, {}).get(value)
 
@@ -548,13 +563,33 @@ def calculate_real_risk(
     active_countermeasures,
     technical_answers=None,
     countermeasures_map=None,
+    catalog_vector_str=None,
 ):
     if not is_valid_cvss3_vector(original_vector_str):
         return {"error": f"Invalid CVSS Vector: {original_vector_str}"}
 
+    if catalog_vector_str is None:
+        effective_catalog_vector = original_vector_str
+    else:
+        if not is_valid_cvss3_vector(catalog_vector_str):
+            return {"error": f"Invalid catalog CVSS Vector: {catalog_vector_str}"}
+        effective_catalog_vector = catalog_vector_str
+
     cvss_obj = CVSS3(original_vector_str)
     original_score = float(cvss_obj.base_score)
+    original_severity_rating = score_to_severity(original_score)
     base_metrics = parse_vector_to_dict(original_vector_str)
+
+    catalog_score = float(CVSS3(effective_catalog_vector).base_score)
+    catalog_severity_rating = score_to_severity(catalog_score)
+    catalog_metrics = parse_vector_to_dict(effective_catalog_vector)
+
+    base_metric_changes = [
+        {"metric": k, "from": catalog_metrics[k], "to": base_metrics[k]}
+        for k in REQUIRED_BASE_METRICS
+        if catalog_metrics.get(k) != base_metrics.get(k)
+    ]
+    is_profile_modified = len(base_metric_changes) > 0
 
     cm_map = countermeasures_map if countermeasures_map is not None else load_countermeasures_map()
     modified_metrics, applied_mitigations = merge_countermeasure_modifiers(
@@ -642,13 +677,26 @@ def calculate_real_risk(
             "Rischio neutralizzato a zero dalle contromisure attive. Nessuna azione immediata richiesta."
         )
 
+    profile_delta = _round_delta(original_score - catalog_score)
+    countermeasure_delta = _round_delta(real_risk_score - original_score)
+    total_delta = _round_delta(real_risk_score - catalog_score)
+
     return {
         "original_score": original_score,
+        "original_severity_rating": original_severity_rating,
         "real_risk_score": real_risk_score,
         "contextualized_severity_score": real_risk_score,
         "severity_rating": severity_rating,
         "original_vector": original_vector_str,
         "modified_vector": modified_vector_str,
+        "catalog_vector": effective_catalog_vector,
+        "catalog_score": catalog_score,
+        "catalog_severity_rating": catalog_severity_rating,
+        "base_metric_changes": base_metric_changes,
+        "is_profile_modified": is_profile_modified,
+        "profile_delta": profile_delta,
+        "countermeasure_delta": countermeasure_delta,
+        "total_delta": total_delta,
         "applied_mitigations": applied_mitigations,
         "action_priority": action_priority,
         "action_guidance": action_guidance,

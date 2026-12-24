@@ -11,7 +11,7 @@
 - **Stato**:
   - `PASS`: verificato conforme (suite Docker / audit codice e dati / build Vite).
   - `PASS (pre-Docker)`: verifica statica su codice/dati conforme; in attesa di conferma finale nella run Docker del PM (suite Django + build Vite).
-  - `IN VERIFICA`: test case nuovo o aggiornato per `IDEA-07`, in attesa di copertura automatica (`07-qa-tester`) ed esecuzione nella run Docker finale del PM.
+  - `IN VERIFICA`: test case nuovo o aggiornato per il ciclo corrente (`IDEA-08`), in attesa di copertura automatica (`07-qa-tester`) ed esecuzione nella run Docker finale del PM.
   - `FAIL`: difetto o violazione requisito rilevata.
   - `WARN`: conforme per sviluppo locale, con nota di hardening per pre-produzione.
 
@@ -25,6 +25,10 @@
   - **Backend Django (`docker exec whatif-backend-1 python manage.py test api -v 2`)**: **29/29 eseguiti PASS + 1 skip container (`TC-UI-07` già verificato staticamente su host) su 30 test totali (`OK` in 0.354s)**.
   - **Frontend Vite (`docker exec whatif-frontend-1 npm run build`)**: **PASS** (`✓ 297 modules transformed`, build completata in `1.60s`).
   - **Smoke Test Live API (`GET /api/data/`)**: **275** vulnerabilità valide servite live (inclusi i 6 record `Cloud` `po_approved_baseline` con `threat` popolato e metadati round-trip ServiceNow `source_id_raw`/`source_aliases`/`cvss_vector_raw`).
+- **Ciclo chiuso (`IDEA-08` — Tracciabilità Completa nel Verbale & Tab 4, `FA-08-01..05`) — VERDETTO `PASS`**:
+  - **Backend Django (`docker exec whatif-backend-1 python manage.py test api -v 2`)**: **31/31 eseguiti PASS + 2 skip container (`TC-UI-07`, `TC-UI-08` già verificati staticamente su host) su 33 test totali (`OK` in 0.447s)**.
+  - **Frontend Vite (`docker exec whatif-frontend-1 npm run build`)**: **PASS** (`✓ 297 modules transformed`, build completata in `1.45s`).
+  - **Smoke Test Live API (`POST /api/calculate/`)**: verificato `catalog_score=9.1 → original_score=8.1 → real_risk_score=7.1`, `profile_delta=-1.0`, `countermeasure_delta=-1.0`, `total_delta=-2.0`, `base_metric_changes=[{'metric': 'AV', 'from': 'N', 'to': 'A'}]`.
 
 ---
 
@@ -55,6 +59,7 @@
 | `TC-ENG-07` | Fondamenta (Detective) | Applicazione di soli controlli Detective (`CTRL-EDR`, `CTRL-SIEM`) su vettore critico `9.8`. | `real_risk_score == original_score`, `modified_vector == original_vector`, `applied_mitigations` riporta entrambi i controlli con effetto `Controllo Detective (0.0 variazione CVSS)`. | `Auto` | `PASS` |
 | `TC-ENG-08` | Fondamenta (Coerenza Rating) | Coerenza di `severity_rating` rispetto a `real_risk_score` su tutte le fasce CVSS (`None`, `Low`, `Medium`, `High`, `Critical`), inclusa mitigazione fino a `0.0`. | `severity_rating == score_to_severity(real_risk_score)` in tutti i casi (`0.0` → `None`, `0.1–3.9` → `Low`, `4.0–6.9` → `Medium`, `7.0–8.9` → `High`, `9.0–10.0` → `Critical`). | `Auto` | `PASS` |
 | `TC-ENG-09` | `FA-04` (Action Guidance Onesta) | Verifica di `action_priority` e `action_guidance` con `original_score == 0.0`, senza contromisure, con soli controlli Detective, e con riduzioni Preventive su tutte le fasce. | `original_score == 0.0` → `P4 - Informational / None`; senza riduzione preventiva (nessun CM o solo Detective) non dichiara mai mitigazioni attive/compensative (`contromisure attive`, `compensative`, `difese attive` assenti); con riduzione preventiva distingue correttamente stato mitigato vs non mitigato. | `Auto` | `PASS` |
+| `TC-ENG-10` | `IDEA-08` (`FA-08-01`, `FA-08-02`) | Calcolo `catalog_base_score`/`catalog_severity_rating` in `clean_vulnerability_record()` (inclusi vettori invalidi) e diff/delta in `calculate_real_risk(..., catalog_vector_str=...)`: (a) attenuazione Tab 1 (`AV: N → A`) + Tab 3 (`CTRL-ENC-REST`); (b) catalogo `CVSS:3.0/` invariato vs `CVSS:3.1/` Tab 1; (c) aggravamento Tab 1 (`C: L → H`, `profile_delta == +2.2`) + mitigazione parziale Tab 3 (`CTRL-RATE-LIMIT`, `countermeasure_delta == -1.6`). | `clean_vulnerability_record()` popola `catalog_base_score` e `catalog_severity_rating` via `CVSS3()` (`None`/`""` su vettori invalidi) senza sovrascrivere `cvss_base_score` ServiceNow; (a) `is_profile_modified == True`, `base_metric_changes` in ordine canonico `AV..A`, `profile_delta < 0`, `countermeasure_delta < 0`, `total_delta == round(real - catalog, 1)`; (b) `is_profile_modified == False`, `base_metric_changes == []`, `profile_delta == 0.0` (mai `-0.0`); (c) `total_delta == +0.6`. | `Auto` | `PASS` |
 
 ---
 
@@ -67,6 +72,7 @@
 | `TC-API-03` | Fondamenta (Retrocompatibilità) | `POST /api/calculate/` con campo legacy `context_answers` (senza `technical_answers`), e verifica precedenza quando entrambi sono presenti. | HTTP 200; con solo `context_answers` popola `technical_answers` col suo valore; con entrambi vince `technical_answers`. | `Auto` | `PASS` |
 | `TC-API-04` | Fondamenta (Validazione Input) | `POST /api/calculate/` senza `cvss_vector`, con `cvss_vector` vuoto o malformato (`CVSS:3.0////////`, metriche mancanti). | HTTP 400 con campo `error` esplicativo. | `Auto` | `PASS` |
 | `TC-API-05` | Fondamenta (Endpoint Ausiliari) | `GET /api/submetrics/` e `GET /api/context-questions/`. | HTTP 200 con struttura JSON valida per submetrics (`metrics` con `AV..A`) e context questions (`questions`). | `Auto` | `PASS` |
+| `TC-API-06` | `IDEA-08` (`FA-08-01`, `FA-08-02`) | Contratto REST `IDEA-08`: (a) `GET /api/data/` su tutti i 275 record validi; (b) `POST /api/calculate/` con `catalog_vector` omesso/`None`, invalido (`""`, `123`, `"INVALID"`) e valido. | `GET /api/data/` espone `catalog_base_score` e `catalog_severity_rating` coerenti con `CVSS3()` su tutti i 275 record validi senza sovrascrivere `cvss_base_score`; `POST /api/calculate/` con `catalog_vector` omesso/`None` è retrocompatibile (HTTP 200, `is_profile_modified == False`); con `catalog_vector` invalido restituisce HTTP 400; con `catalog_vector` valido restituisce HTTP 200 con tutti i 9 nuovi campi (`original_severity_rating`, `catalog_vector`, `catalog_score`, `catalog_severity_rating`, `base_metric_changes`, `is_profile_modified`, `profile_delta`, `countermeasure_delta`, `total_delta`). | `Auto` | `PASS` |
 
 ---
 
@@ -93,6 +99,7 @@
 | `TC-UI-05` | `FA-05` (Reset Completo Stato) | Audit watcher `selectedVuln` in `App.vue` (linee 348–363). | Allo svuotamento o deselezione di `selectedVuln`, resetta `currentRisk`, `activeCMs`, `triageAnswers`, `cmFilterType` (`'ALL'`) e `showAllCountermeasures` (`false`). | `Statico` + `Manuale` | `PASS` |
 | `TC-UI-06` | Audit UI Tab 1 (Guardia `selectedVuln`) | Audit badge `domain \| root_cause` in Tab 1 (`App.vue` linee 525–527) durante la digitazione in `<AutoComplete v-model="selectedVuln">`. | Il badge usa `v-if="selectedVuln && typeof selectedVuln === 'object'"` e `{{ selectedVuln.domain \|\| 'N/D' }} \| {{ selectedVuln.root_cause \|\| 'N/D' }}`; build Vite `npm run build` OK (`297 modules`). | `Statico` + `Manuale` | `PASS` |
 | `TC-UI-07` | `IDEA-07` (`FA-07-03`, `FA-07-05`) | Verifica statica di [`frontend/src/App.vue`](../frontend/src/App.vue): gestione data-driven di `exclude_keywords` in `matchedCountermeasures`, ricerca round-trip `searchVuln` + `normalizeSearchText` su `source_id_raw`/`source_aliases` con mojibake, e coerenza placeholder Tab 1. | `exclude_keywords` valutato data-driven senza alcun ID hardcoded (`CTRL-MFA` e altri `CTRL-*` assenti da `App.vue`); `searchVuln` + `normalizeSearchText` risolve titoli grezzi ServiceNow (`source_id_raw`/`source_aliases` inclusi mojibake); i 3 esempi del placeholder Tab 1 (`Reflected Cross-Site Scripting`, `SQL Injection`, `S3 Bucket`) producono tutti ≥ 1 risultato sul catalogo bonificato (`1`, `2`, `1`); build Vite `npm run build` OK (`297 modules`). | `Auto` + `Statico` + `Manuale` | `PASS` |
+| `TC-UI-08` | `IDEA-08` (`FA-08-03`, `FA-08-04`) | Verifica statica di [`frontend/src/App.vue`](../frontend/src/App.vue): invio `catalog_vector` in `calculateRisk`, helper `formatSignedDelta` / `deltaColorClass` / `resolveSubmetricLabel` data-driven, sezione Verbale `#### Profilazione Operativa CVSS (Tab 1):`, igiene template e coerenza Tab 4. | `calculateRisk` invia `catalog_vector: selectedVuln.value.cvss_vector`; `formatSignedDelta` e `deltaColorClass` gestiscono delta negativi/positivi/zero senza `-0.0`; `resolveSubmetricLabel` risolve le etichette in modo data-driven da `submetricsData`; il Verbale include `#### Profilazione Operativa CVSS (Tab 1):`; zero `v-html`, zero `CTRL-*` hardcoded e zero occorrenze di `"Riduzione"` su delta; Tab 4 distingue `Vettore Base di Catalogo` vs `Vettore Base Profilato (Tab 1)` con chip variazioni `modifiedTab1Metrics`; build Vite `npm run build` OK (`297 modules`). | `Auto` + `Statico` + `Manuale` | `PASS` |
 
 ---
 
@@ -118,9 +125,9 @@
 ## Comandi di Verifica Docker (per Orchestratore)
 
 ```powershell
-# 1. Suite automatica Django (TC-DATA-01..07, TC-ENG-01..09, TC-API-01..05, TC-MATCH-01..05, TC-SEC-03)
+# 1. Suite automatica Django (TC-DATA-01..07, TC-ENG-01..10, TC-API-01..06, TC-MATCH-01..05, TC-UI-07..08, TC-SEC-03)
 docker exec whatif-backend-1 python manage.py test api -v 2
 
-# 2. Verifica compilazione frontend Vite / Vue 3 (include verifica build TC-UI-06..07)
+# 2. Verifica compilazione frontend Vite / Vue 3 (include verifica build TC-UI-06..08)
 docker exec whatif-frontend-1 npm run build
 ```

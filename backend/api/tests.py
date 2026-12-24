@@ -1,4 +1,5 @@
 import json
+import math
 import re
 from collections import Counter
 from pathlib import Path
@@ -628,6 +629,67 @@ class EngineUnitTests(SimpleTestCase):
         self.assertLess(res_prev["real_risk_score"], res_prev["original_score"])
         self.assertEqual(res_prev["action_priority"], "P4 - Low / Mitigated")
 
+    def test_catalog_score_profile_diff_and_signed_deltas(self):
+        """TC-ENG-10: clean_vulnerability_record catalog scores, Tab 1 profile diff, and signed deltas."""
+        valid_rec = clean_vulnerability_record({
+            "id": "Sample Finding",
+            "cvss_vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+            "cvss_base_score": "9.9",
+        })
+        self.assertEqual(valid_rec["catalog_base_score"], 5.3)
+        self.assertEqual(valid_rec["catalog_severity_rating"], "Medium")
+        self.assertEqual(valid_rec["cvss_base_score"], "9.9")
+
+        invalid_rec = clean_vulnerability_record({
+            "id": "Malformed Finding",
+            "cvss_vector": "CVSS:3.0////////",
+        })
+        self.assertIsNone(invalid_rec["catalog_base_score"])
+        self.assertEqual(invalid_rec["catalog_severity_rating"], "")
+
+        # Caso 1: Attenuazione Tab 1 + Tab 3 (Azure Storage)
+        cat_1 = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        prof_1 = "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        res_1 = calculate_real_risk(prof_1, ["CTRL-ENC-REST"], catalog_vector_str=cat_1)
+        self.assertEqual(res_1["catalog_score"], 7.5)
+        self.assertEqual(res_1["catalog_severity_rating"], "High")
+        self.assertEqual(res_1["original_score"], 6.5)
+        self.assertEqual(res_1["original_severity_rating"], "Medium")
+        self.assertIs(res_1["is_profile_modified"], True)
+        self.assertEqual(res_1["base_metric_changes"], [{"metric": "AV", "from": "N", "to": "A"}])
+        self.assertEqual(res_1["profile_delta"], -1.0)
+        self.assertLess(res_1["countermeasure_delta"], 0.0)
+        self.assertEqual(res_1["total_delta"], round(res_1["real_risk_score"] - 7.5, 1))
+
+        # Caso 2: CVSS:3.0/ vs CVSS:3.1/ invariato (nessun -0.0 nei delta)
+        cat_2 = "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"
+        prof_2 = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"
+        res_2 = calculate_real_risk(prof_2, [], catalog_vector_str=cat_2)
+        self.assertIs(res_2["is_profile_modified"], False)
+        self.assertEqual(res_2["base_metric_changes"], [])
+        self.assertEqual(res_2["profile_delta"], 0.0)
+        self.assertEqual(res_2["countermeasure_delta"], 0.0)
+        self.assertEqual(res_2["total_delta"], 0.0)
+        self.assertEqual(math.copysign(1.0, res_2["profile_delta"]), 1.0)
+        self.assertEqual(math.copysign(1.0, res_2["countermeasure_delta"]), 1.0)
+        self.assertEqual(math.copysign(1.0, res_2["total_delta"]), 1.0)
+
+        # Caso 3: Aggravamento Tab 1 + Parziale Mitigazione Tab 3
+        cat_3 = "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"
+        prof_3 = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        res_3 = calculate_real_risk(prof_3, ["CTRL-RATE-LIMIT"], catalog_vector_str=cat_3)
+        self.assertEqual(res_3["catalog_score"], 5.3)
+        self.assertEqual(res_3["original_score"], 7.5)
+        self.assertEqual(res_3["real_risk_score"], 5.9)
+        self.assertEqual(res_3["profile_delta"], 2.2)
+        self.assertEqual(res_3["countermeasure_delta"], -1.6)
+        self.assertEqual(res_3["total_delta"], 0.6)
+        self.assertEqual(res_3["base_metric_changes"], [{"metric": "C", "from": "L", "to": "H"}])
+
+        # Caso 4: catalog_vector_str invalido
+        res_4 = calculate_real_risk(prof_1, [], catalog_vector_str="INVALID")
+        self.assertIn("error", res_4)
+
 
 class ApiEndpointTests(SimpleTestCase):
     def setUp(self):
@@ -748,6 +810,89 @@ class ApiEndpointTests(SimpleTestCase):
         cq_resp = self.client.get("/api/context-questions/")
         self.assertEqual(cq_resp.status_code, 200)
         self.assertIn("questions", cq_resp.json())
+
+    def test_catalog_score_in_get_data_and_catalog_vector_in_calculate(self):
+        """TC-API-06: GET /api/data/ exposes catalog_base_score/rating and POST /api/calculate/ validates catalog_vector."""
+        data_resp = self.client.get("/api/data/")
+        self.assertEqual(data_resp.status_code, 200)
+        vulns = data_resp.json()["vulnerabilities"]
+        self.assertEqual(len(vulns), 275)
+        for v in vulns:
+            self.assertIsInstance(v.get("catalog_base_score"), float)
+            self.assertEqual(
+                v["catalog_base_score"],
+                float(CVSS3(v["cvss_vector"]).base_score),
+            )
+            self.assertTrue(v.get("catalog_severity_rating"))
+            self.assertEqual(
+                v["catalog_severity_rating"],
+                score_to_severity(v["catalog_base_score"]),
+            )
+
+        prof_vec = "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        for payload in (
+            {"cvss_vector": prof_vec, "active_countermeasures": []},
+            {"cvss_vector": prof_vec, "active_countermeasures": [], "catalog_vector": None},
+        ):
+            resp = self.client.post("/api/calculate/", payload, format="json")
+            self.assertEqual(resp.status_code, 200)
+            body = resp.json()
+            self.assertIs(body["is_profile_modified"], False)
+            self.assertEqual(body["base_metric_changes"], [])
+            self.assertEqual(body["profile_delta"], 0.0)
+            self.assertEqual(body["catalog_vector"], prof_vec)
+
+        for bad_cat in ("", 123, "INVALID", "CVSS:3.0////////"):
+            resp = self.client.post(
+                "/api/calculate/",
+                {
+                    "cvss_vector": prof_vec,
+                    "active_countermeasures": [],
+                    "catalog_vector": bad_cat,
+                },
+                format="json",
+            )
+            self.assertEqual(
+                resp.status_code,
+                400,
+                f"Expected HTTP 400 for catalog_vector={bad_cat!r}, got {resp.status_code}",
+            )
+            self.assertIn("error", resp.json())
+
+        cat_vec = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        diff_resp = self.client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": prof_vec,
+                "catalog_vector": cat_vec,
+                "active_countermeasures": ["CTRL-ENC-REST"],
+            },
+            format="json",
+        )
+        self.assertEqual(diff_resp.status_code, 200)
+        res = diff_resp.json()
+        expected_new_fields = (
+            "original_severity_rating",
+            "catalog_vector",
+            "catalog_score",
+            "catalog_severity_rating",
+            "base_metric_changes",
+            "is_profile_modified",
+            "profile_delta",
+            "countermeasure_delta",
+            "total_delta",
+        )
+        for field in expected_new_fields:
+            self.assertIn(field, res)
+        self.assertEqual(res["original_severity_rating"], "Medium")
+        self.assertEqual(res["catalog_vector"], cat_vec)
+        self.assertEqual(res["catalog_score"], 7.5)
+        self.assertEqual(res["catalog_severity_rating"], "High")
+        self.assertEqual(res["base_metric_changes"], [{"metric": "AV", "from": "N", "to": "A"}])
+        self.assertIs(res["is_profile_modified"], True)
+        self.assertEqual(res["profile_delta"], -1.0)
+        self.assertLess(res["countermeasure_delta"], 0.0)
+        self.assertEqual(res["total_delta"], round(res["real_risk_score"] - 7.5, 1))
 
 
 class MatchingContractTests(SimpleTestCase):
@@ -949,3 +1094,26 @@ class FrontendContractTests(SimpleTestCase):
         self.assertIn("normalizeSearchText", source)
         self.assertIn("source_id_raw", source)
         self.assertIn("source_aliases", source)
+
+    def test_frontend_app_vue_verbale_traceability_and_signed_deltas(self):
+        """TC-UI-08: Static check on frontend/src/App.vue for verbale traceability, signed deltas, and hygiene."""
+        app_vue = BASE_DIR.parent / "frontend" / "src" / "App.vue"
+        if not app_vue.exists():
+            self.skipTest("frontend/src/App.vue not mounted inside backend container")
+
+        source = app_vue.read_text(encoding="utf-8")
+        for token in (
+            "catalog_vector",
+            "formatSignedDelta",
+            "deltaColorClass",
+            "resolveSubmetricLabel",
+            "#### Profilazione Operativa CVSS (Tab 1):",
+            "Vettore Base di Catalogo",
+            "Vettore Base Profilato (Tab 1)",
+            "Confermato invariato in Tab 1",
+        ):
+            self.assertIn(token, source)
+
+        self.assertNotIn("v-html", source)
+        self.assertNotIn("CTRL-", source)
+        self.assertNotIn("Riduzione", source)

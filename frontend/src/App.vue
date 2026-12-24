@@ -319,12 +319,13 @@ const searchVuln = (event) => {
 
 // Calculate Risk
 const calculateRisk = async () => {
-  if (!customVector.value) return
+  if (!customVector.value || !selectedVuln.value || typeof selectedVuln.value !== 'object') return
   const activeIds = Object.keys(activeCMs.value).filter(id => activeCMs.value[id])
   
   try {
     const res = await axios.post(`${apiBaseUrl}/calculate/`, {
       cvss_vector: customVector.value,
+      catalog_vector: selectedVuln.value.cvss_vector,
       active_countermeasures: activeIds,
       technical_answers: triageAnswers.value
     })
@@ -334,13 +335,87 @@ const calculateRisk = async () => {
   }
 }
 
+// Pure delta & submetric helpers (data-driven, no CVSS math on client)
+const BASE_METRIC_ORDER = ['AV', 'AC', 'PR', 'UI', 'S', 'C', 'I', 'A']
+
+const formatSignedDelta = (val) => {
+  const n = Number(val || 0)
+  const rounded = Math.round(n * 10) / 10
+  if (rounded === 0) return '0.0'
+  return rounded > 0 ? `+${rounded.toFixed(1)}` : rounded.toFixed(1)
+}
+
+const deltaColorClass = (val) => {
+  const n = Number(val || 0)
+  const rounded = Math.round(n * 10) / 10
+  return rounded < 0 ? 'text-emerald-400' : rounded > 0 ? 'text-red-400' : 'text-slate-400'
+}
+
+const submetricsById = computed(() => {
+  const map = {}
+  const metrics = submetricsData.value?.metrics
+  if (!metrics) return map
+  for (const mObj of Object.values(metrics)) {
+    for (const vObj of Object.values(mObj.values || {})) {
+      for (const sub of vObj.submetrics || []) {
+        if (sub && sub.id) {
+          map[sub.id] = sub
+        }
+      }
+    }
+  }
+  return map
+})
+
+const resolveSubmetricLabel = (mKey) => {
+  const selectedId = selectedSubmetrics.value[mKey]
+  const currentVal = baseMetrics.value[mKey]
+  const selectedSub = selectedId ? submetricsById.value[selectedId] : null
+  if (selectedSub && selectedSub.cvss_value === currentVal && selectedSub.label) {
+    return selectedSub.label
+  }
+  return (
+    groupedSubmetrics.value[mKey]?.[currentVal]?.[0]?.label ||
+    metricMeta[mKey]?.valueLabels?.[currentVal] ||
+    currentVal
+  )
+}
+
+const baseMetricChangeMap = computed(() => {
+  const map = {}
+  const changes = currentRisk.value?.base_metric_changes || []
+  for (const ch of changes) {
+    if (ch && ch.metric) {
+      map[ch.metric] = ch
+    }
+  }
+  return map
+})
+
+const tab1ProfileSummary = computed(() =>
+  BASE_METRIC_ORDER.map((code) => {
+    const ch = baseMetricChangeMap.value[code]
+    const value = baseMetrics.value[code]
+    return {
+      code,
+      title: metricMeta[code]?.title || code,
+      value,
+      from: ch ? ch.from : value,
+      modified: Boolean(ch),
+      sublabel: resolveSubmetricLabel(code)
+    }
+  })
+)
+
+const modifiedTab1Metrics = computed(() =>
+  tab1ProfileSummary.value.filter(m => m.modified)
+)
+
 // Select a CVSS Value macro-branch
 const selectMacroValue = (metricKey, valKey) => {
   baseMetrics.value[metricKey] = valKey
   const subList = groupedSubmetrics.value[metricKey]?.[valKey] || []
-  if (subList.length > 0) {
-    selectedSubmetrics.value[metricKey] = subList[0].id
-  }
+  selectedSubmetrics.value[metricKey] = subList.length > 0 ? subList[0].id : ''
 }
 
 // Select a specific sub-metric option
@@ -358,9 +433,7 @@ const syncSubmetricsFromVector = (vectorStr) => {
     if (baseMetrics.value[k] !== undefined) {
       baseMetrics.value[k] = v
       const subList = groupedSubmetrics.value[k]?.[v] || []
-      if (subList.length > 0) {
-        selectedSubmetrics.value[k] = subList[0].id
-      }
+      selectedSubmetrics.value[k] = subList.length > 0 ? subList[0].id : ''
     }
   })
 }
@@ -369,12 +442,14 @@ const syncSubmetricsFromVector = (vectorStr) => {
 const copyMeetingSummary = () => {
   if (!selectedVuln.value || !currentRisk.value) return
 
+  const r = currentRisk.value
+
   const questionTitleById = Object.fromEntries(
     (activeTechnicalQuestions.value || []).map(q => [q.id, q.title])
   )
 
-  const mitigationsText = currentRisk.value.applied_mitigations.length > 0
-    ? currentRisk.value.applied_mitigations
+  const mitigationsText = r.applied_mitigations.length > 0
+    ? r.applied_mitigations
         .map(m => `- **[${m.type}] ${m.countermeasure} — ${m.name}**: ${m.effect} (${m.justification})`)
         .join('\n')
     : '_Nessuna contromisura tecnica attiva._'
@@ -385,6 +460,29 @@ const copyMeetingSummary = () => {
         .join('\n')
     : '_Nessun chiarimento tecnico annotato._'
 
+  const profileLinesText = tab1ProfileSummary.value
+    .map(m =>
+      m.modified
+        ? `- **${m.code} (${m.title})**: \`${m.from} → ${m.value}\` _(Modificato rispetto al catalogo)_ — **${m.sublabel}**`
+        : `- **${m.code} (${m.title})**: \`${m.value}\` — ${m.sublabel}`
+    )
+    .join('\n')
+
+  const changesInline = (r.base_metric_changes || [])
+    .map(ch => `\`${ch.metric}: ${ch.from} → ${ch.to}\``)
+    .join(', ')
+
+  const vectorLines = r.is_profile_modified
+    ? `- **Vettore Base di Catalogo**: \`${r.catalog_vector}\` (Score: **${r.catalog_score}** — ${r.catalog_severity_rating})
+- **Vettore Base Profilato (Tab 1)**: \`${r.original_vector}\` (Score: **${r.original_score}** — ${r.original_severity_rating} | Delta Tab 1: **${formatSignedDelta(r.profile_delta)}** | Modifiche: ${changesInline})`
+    : `- **Vettore Base di Catalogo**: \`${r.catalog_vector}\` (Score: **${r.catalog_score}** — ${r.catalog_severity_rating}) — _Profilo base confermato invariato in Tab 1_`
+
+  const deltaBreakdown = r.is_profile_modified
+    ? `_(Profilazione Tab 1: ${formatSignedDelta(r.profile_delta)}; Contromisure Tab 3: ${formatSignedDelta(r.countermeasure_delta)})_`
+    : Number(r.countermeasure_delta || 0) < 0
+      ? `_(Contromisure Tab 3: ${formatSignedDelta(r.countermeasure_delta)})_`
+      : `_(Nessuna variazione di score)_`
+
   const cweLine = isValidCweCode(selectedVuln.value.cwe_id)
     ? `\n- **CWE**: ${selectedVuln.value.cwe_id}`
     : ''
@@ -394,11 +492,14 @@ const copyMeetingSummary = () => {
 
   const summary = `### Verbale di Condivisione Vulnerabilità: ${selectedVuln.value.name}
 - **Dominio / Causa Radice**: ${domainVal} | ${rootCauseVal}${cweLine}
-- **Vettore Base CVSS 3.1**: \`${currentRisk.value.original_vector}\` (Score: **${currentRisk.value.original_score}**)
-- **Vettore Ambientale**: \`${currentRisk.value.modified_vector}\`
-- **Contextualized Severity**: **${currentRisk.value.contextualized_severity_score}** (${currentRisk.value.severity_rating})
-- **Priorità Remediation**: **${currentRisk.value.action_priority}**
-- **Guida Operativa Ingegneria**: ${currentRisk.value.action_guidance}
+${vectorLines}
+- **Vettore Ambientale Modificato**: \`${r.modified_vector}\`
+- **Contextualized Severity**: **${r.contextualized_severity_score}** (${r.severity_rating}) | **Delta Complessivo vs Catalogo**: **${formatSignedDelta(r.total_delta)}** ${deltaBreakdown}
+- **Priorità Remediation**: **${r.action_priority}**
+- **Guida Operativa Ingegneria**: ${r.action_guidance}
+
+#### Profilazione Operativa CVSS (Tab 1):
+${profileLinesText}
 
 #### Domande di Triage & Chiarimenti con Ingegneria / Pentester:
 ${triageText}
@@ -469,8 +570,17 @@ onMounted(() => {
         <!-- Real-time Score Pill Summary -->
         <div v-if="currentRisk" class="flex items-center gap-3 bg-slate-800/90 border border-slate-700 px-4 py-2 rounded-xl shadow-inner">
           <div class="text-right border-r border-slate-700 pr-3">
-            <div class="text-[9px] uppercase font-bold tracking-wider text-slate-400">Base CVSS</div>
-            <div class="text-sm font-bold font-mono text-slate-300">{{ currentRisk.original_score }}</div>
+            <div class="text-[9px] uppercase font-bold tracking-wider text-slate-400">
+              {{ currentRisk.is_profile_modified ? 'Catalogo → Tab 1' : 'Base CVSS' }}
+            </div>
+            <div class="text-sm font-bold font-mono text-slate-300">
+              <template v-if="currentRisk.is_profile_modified">
+                {{ currentRisk.catalog_score }} → {{ currentRisk.original_score }}
+              </template>
+              <template v-else>
+                {{ currentRisk.catalog_score }}
+              </template>
+            </div>
           </div>
 
           <div class="text-right border-r border-slate-700 pr-3">
@@ -486,8 +596,8 @@ onMounted(() => {
 
           <div class="text-right border-r border-slate-700 pr-3">
             <div class="text-[9px] uppercase font-bold tracking-wider text-slate-400">Delta</div>
-            <span class="text-xs font-bold font-mono text-emerald-400">
-              -{{ (currentRisk.original_score - currentRisk.contextualized_severity_score).toFixed(1) }}
+            <span class="text-xs font-bold font-mono" :class="deltaColorClass(currentRisk.total_delta)">
+              {{ formatSignedDelta(currentRisk.total_delta) }}
             </span>
           </div>
 
@@ -958,17 +1068,42 @@ onMounted(() => {
                   <!-- Metric Comparison Badges -->
                   <div class="grid grid-cols-3 gap-3 pt-1">
                     <div class="p-3 bg-slate-950/80 rounded-xl border border-slate-800">
-                      <div class="text-[9px] font-bold text-slate-500 uppercase tracking-wider">Base CVSS</div>
-                      <div class="text-lg font-bold font-mono text-slate-300 mt-0.5">{{ currentRisk.original_score }}</div>
-                      <div class="text-[10px] text-slate-500">Score teorico</div>
+                      <div class="text-[9px] font-bold text-slate-500 uppercase tracking-wider">
+                        {{ currentRisk.is_profile_modified ? 'Base CVSS (Catalogo → Tab 1)' : 'Base CVSS (Catalogo)' }}
+                      </div>
+                      <div class="text-lg font-bold font-mono text-slate-300 mt-0.5">
+                        <template v-if="currentRisk.is_profile_modified">
+                          {{ currentRisk.catalog_score }} → {{ currentRisk.original_score }}
+                        </template>
+                        <template v-else>
+                          {{ currentRisk.catalog_score }}
+                        </template>
+                      </div>
+                      <div class="text-[10px] text-slate-500">
+                        <template v-if="currentRisk.is_profile_modified">
+                          Delta Tab 1: {{ formatSignedDelta(currentRisk.profile_delta) }}
+                        </template>
+                        <template v-else>
+                          Confermato in Tab 1
+                        </template>
+                      </div>
                     </div>
 
                     <div class="p-3 bg-slate-950/80 rounded-xl border border-slate-800">
-                      <div class="text-[9px] font-bold text-slate-500 uppercase tracking-wider">Riduzione Reale</div>
-                      <div class="text-lg font-bold font-mono text-emerald-400 mt-0.5">
-                        -{{ (currentRisk.original_score - currentRisk.contextualized_severity_score).toFixed(1) }}
+                      <div class="text-[9px] font-bold text-slate-500 uppercase tracking-wider">
+                        {{ currentRisk.is_profile_modified ? 'Delta Complessivo' : 'Delta Contromisure' }}
                       </div>
-                      <div class="text-[10px] text-slate-500">Da contromisure attive</div>
+                      <div class="text-lg font-bold font-mono mt-0.5" :class="deltaColorClass(currentRisk.total_delta)">
+                        {{ formatSignedDelta(currentRisk.total_delta) }}
+                      </div>
+                      <div class="text-[10px] text-slate-500">
+                        <template v-if="currentRisk.is_profile_modified">
+                          Tab 1: {{ formatSignedDelta(currentRisk.profile_delta) }} | Tab 3: {{ formatSignedDelta(currentRisk.countermeasure_delta) }}
+                        </template>
+                        <template v-else>
+                          Da contromisure attive
+                        </template>
+                      </div>
                     </div>
 
                     <div class="p-3 bg-slate-950/80 rounded-xl border border-slate-800">
@@ -1001,8 +1136,51 @@ onMounted(() => {
 
                 <div class="space-y-2">
                   <div class="p-2.5 bg-slate-950 rounded-xl border border-slate-800">
-                    <div class="text-[9px] font-bold uppercase text-slate-500">Vettore Base</div>
-                    <code class="text-xs font-mono text-slate-300 break-all">{{ currentRisk.original_vector }}</code>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-0.5">
+                      <div class="text-[9px] font-bold uppercase text-slate-500">Vettore Base di Catalogo</div>
+                      <div class="flex items-center gap-1.5">
+                        <span class="text-[10px] font-mono text-slate-400">
+                          Score: {{ currentRisk.catalog_score }}
+                        </span>
+                        <span
+                          v-if="!currentRisk.is_profile_modified"
+                          class="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800"
+                        >
+                          Confermato invariato in Tab 1
+                        </span>
+                      </div>
+                    </div>
+                    <code class="text-xs font-mono text-slate-300 break-all">{{ currentRisk.catalog_vector }}</code>
+                  </div>
+
+                  <div
+                    v-if="currentRisk.is_profile_modified"
+                    class="p-2.5 bg-slate-950 rounded-xl border border-amber-800/60 space-y-2"
+                  >
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="text-[9px] font-bold uppercase text-amber-400">Vettore Base Profilato (Tab 1)</div>
+                      <div class="flex items-center gap-1.5">
+                        <span class="text-[10px] font-mono text-slate-300">
+                          Score: {{ currentRisk.original_score }}
+                        </span>
+                        <span
+                          class="text-[9px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700"
+                          :class="deltaColorClass(currentRisk.profile_delta)"
+                        >
+                          Delta Tab 1: {{ formatSignedDelta(currentRisk.profile_delta) }}
+                        </span>
+                      </div>
+                    </div>
+                    <code class="text-xs font-mono text-amber-200 break-all">{{ currentRisk.original_vector }}</code>
+                    <div v-if="modifiedTab1Metrics.length > 0" class="flex flex-wrap gap-1.5 pt-0.5">
+                      <span
+                        v-for="m in modifiedTab1Metrics"
+                        :key="m.code"
+                        class="text-[10px] font-mono px-2 py-0.5 rounded-lg bg-amber-950/60 text-amber-200 border border-amber-800/60"
+                      >
+                        {{ m.code }}: {{ m.from }} → {{ m.value }} — {{ m.sublabel }}
+                      </span>
+                    </div>
                   </div>
 
                   <div class="p-2.5 bg-slate-950 rounded-xl border border-slate-800">
