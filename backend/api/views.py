@@ -4,16 +4,17 @@ from rest_framework.response import Response
 
 from .engine import (
     DATA_DIR,
+    TECH_QUESTIONS_FILE,
     calculate_real_risk,
     clean_vulnerability_record,
     is_valid_cvss3_vector,
+    load_triage_families,
 )
 
 VULN_FILE = DATA_DIR / "sn_vul_app_vul_entry_cleaned.json"
 CM_FILE = DATA_DIR / "countermeasures.json"
 SUBMETRICS_FILE = DATA_DIR / "cvss_submetrics.json"
 QUESTIONS_FILE = DATA_DIR / "context_questions.json"
-TECH_QUESTIONS_FILE = DATA_DIR / "technical_triage_questions.json"
 
 
 def _load_json(path, default):
@@ -63,31 +64,67 @@ def get_context_questions(request):
 @api_view(["POST"])
 def calculate_risk(request):
     data = request.data
+    if not isinstance(data, dict):
+        return Response({"error": "Request payload must be a JSON object"}, status=400)
+
     vector = data.get("cvss_vector")
     active_cms = data.get("active_countermeasures", [])
     technical_answers = data.get("technical_answers")
     if technical_answers is None:
         technical_answers = data.get("context_answers")
     catalog_vector = data.get("catalog_vector", None)
+    triage_family = data.get("triage_family", None)
 
     if not vector:
         return Response({"error": "Missing cvss_vector"}, status=400)
 
-    if not isinstance(active_cms, list) or not all(isinstance(x, str) for x in active_cms):
+    if not isinstance(vector, str) or len(vector) > 256:
+        return Response({"error": "Invalid cvss_vector"}, status=400)
+
+    if technical_answers is not None:
+        if not isinstance(technical_answers, dict):
+            return Response({"error": "technical_answers must be an object"}, status=400)
+        if len(technical_answers) > 32:
+            return Response(
+                {"error": "technical_answers exceeds maximum allowed entries (32)"},
+                status=400,
+            )
+
+    if (
+        not isinstance(active_cms, list)
+        or len(active_cms) > 64
+        or not all(isinstance(x, str) and len(x) <= 64 for x in active_cms)
+    ):
         return Response(
-            {"error": "active_countermeasures must be a list of strings"},
+            {
+                "error": (
+                    "active_countermeasures must be a list of at most 64 strings "
+                    "(each up to 64 characters)"
+                )
+            },
             status=400,
         )
 
     if "catalog_vector" in data and catalog_vector is not None:
-        if not isinstance(catalog_vector, str) or not is_valid_cvss3_vector(catalog_vector):
+        if (
+            not isinstance(catalog_vector, str)
+            or len(catalog_vector) > 256
+            or not is_valid_cvss3_vector(catalog_vector)
+        ):
             return Response({"error": "Invalid catalog_vector"}, status=400)
+
+    if triage_family is not None:
+        if not isinstance(triage_family, str) or len(triage_family) > 64:
+            return Response({"error": "Invalid triage_family"}, status=400)
+        if triage_family and triage_family not in load_triage_families():
+            return Response({"error": "Invalid triage_family"}, status=400)
 
     result = calculate_real_risk(
         vector,
         active_cms,
         technical_answers,
         catalog_vector_str=catalog_vector,
+        triage_family=triage_family or None,
     )
     if "error" in result:
         return Response(result, status=400)

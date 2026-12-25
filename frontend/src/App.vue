@@ -36,8 +36,9 @@ const selectedSubmetrics = ref({
 // State: Technical Triage Questions Answers
 const triageAnswers = ref({})
 
-// State: Active Countermeasures
-const activeCMs = ref({})
+// State: Active Countermeasures (intentional manual state + Tab 2 auto-activation overrides)
+const manualCMs = ref({})
+const suppressedAutoCMs = ref({})
 const cmFilterType = ref('ALL') // 'ALL', 'PREVENTIVE', 'DETECTIVE'
 const showAllCountermeasures = ref(false)
 
@@ -199,6 +200,27 @@ const activeFamilyName = computed(() => {
   return fam ? fam.name : 'Generale'
 })
 
+// Pure data-driven exclusion guard (reused by matchedCountermeasures and Tab 2 auto-activation)
+const isCountermeasureExcludedForVuln = (cm) => {
+  if (!cm || !selectedVuln.value || typeof selectedVuln.value === 'string') return false
+  const text = [
+    selectedVuln.value.name || '',
+    selectedVuln.value.threat || ''
+  ].join(' ').toLowerCase()
+  const excludes = Array.isArray(cm.exclude_keywords) ? cm.exclude_keywords : []
+  return excludes.some(kw => matchesKeyword(text, kw))
+}
+
+const countermeasuresById = computed(() => {
+  const map = {}
+  for (const cm of countermeasures.value) {
+    if (cm && cm.id) {
+      map[cm.id] = cm
+    }
+  }
+  return map
+})
+
 // Data-driven pertinent countermeasures matching (real CWE-xxx + match_keywords from countermeasures.json)
 const matchedCountermeasures = computed(() => {
   if (!selectedVuln.value || typeof selectedVuln.value === 'string') return []
@@ -211,8 +233,7 @@ const matchedCountermeasures = computed(() => {
 
   return countermeasures.value.filter(cm => {
     // 0. Data-driven exclusion guard (evaluated before cwe_affinity and match_keywords)
-    const excludes = Array.isArray(cm.exclude_keywords) ? cm.exclude_keywords : []
-    if (excludes.some(kw => matchesKeyword(text, kw))) return false
+    if (isCountermeasureExcludedForVuln(cm)) return false
 
     const affs = cm.cwe_affinity || []
     // 1. Universal controls (e.g. Detective SIEM)
@@ -231,6 +252,103 @@ const matchedCountermeasures = computed(() => {
 
 const matchedCountermeasureIds = computed(() => new Set(matchedCountermeasures.value.map(cm => cm.id)))
 
+// Derived auto-activations from Tab 2 Mitigante answers (respecting exclude_keywords)
+const autoCMsEvaluationFromTab2 = computed(() => {
+  const activeMap = {}
+  const excludedByQuestion = {}
+  for (const [qId, opt] of Object.entries(triageAnswers.value)) {
+    if (!opt || opt.posture !== 'Mitigante' || !Array.isArray(opt.linked_countermeasures)) {
+      continue
+    }
+    for (const cmId of opt.linked_countermeasures) {
+      const cm = countermeasuresById.value[cmId]
+      if (!cm) continue
+      if (isCountermeasureExcludedForVuln(cm)) {
+        if (!excludedByQuestion[qId]) excludedByQuestion[qId] = []
+        if (!excludedByQuestion[qId].includes(cmId)) {
+          excludedByQuestion[qId].push(cmId)
+        }
+      } else {
+        if (!activeMap[cmId]) activeMap[cmId] = []
+        if (!activeMap[cmId].includes(qId)) {
+          activeMap[cmId].push(qId)
+        }
+      }
+    }
+  }
+  return { activeMap, excludedByQuestion }
+})
+
+const autoCMsMapFromTab2 = computed(() => autoCMsEvaluationFromTab2.value.activeMap)
+const excludedAutoCMsFromTab2 = computed(() => autoCMsEvaluationFromTab2.value.excludedByQuestion)
+
+const isAutoActiveFromTab2 = (cmId) =>
+  Boolean(autoCMsMapFromTab2.value[cmId]?.length) && !suppressedAutoCMs.value[cmId]
+
+const isCMActive = (cmId) =>
+  Boolean(manualCMs.value[cmId]) || isAutoActiveFromTab2(cmId)
+
+const effectiveActiveCMIds = computed(() =>
+  countermeasures.value.map(c => c.id).filter(id => isCMActive(id))
+)
+
+const toggleCountermeasure = (cmId) => {
+  if (isCMActive(cmId)) {
+    delete manualCMs.value[cmId]
+    if (autoCMsMapFromTab2.value[cmId]?.length) {
+      suppressedAutoCMs.value[cmId] = true
+    }
+  } else {
+    if (autoCMsMapFromTab2.value[cmId]?.length) {
+      delete suppressedAutoCMs.value[cmId]
+    } else {
+      manualCMs.value[cmId] = true
+    }
+  }
+}
+
+const clearTriageAnswer = (question) => {
+  if (!question) return
+  delete triageAnswers.value[question.id]
+  for (const opt of question.options || []) {
+    if (Array.isArray(opt.linked_countermeasures)) {
+      for (const cmId of opt.linked_countermeasures) {
+        delete suppressedAutoCMs.value[cmId]
+      }
+    }
+  }
+}
+
+const selectTriageOption = (question, opt) => {
+  if (!question || !opt) return
+  if (triageAnswers.value[question.id]?.label === opt.label) {
+    clearTriageAnswer(question)
+    return
+  }
+  const prevOpt = triageAnswers.value[question.id]
+  const affectedIds = new Set([
+    ...(Array.isArray(prevOpt?.linked_countermeasures) ? prevOpt.linked_countermeasures : []),
+    ...(Array.isArray(opt.linked_countermeasures) ? opt.linked_countermeasures : [])
+  ])
+  affectedIds.forEach((cmId) => {
+    delete suppressedAutoCMs.value[cmId]
+  })
+  triageAnswers.value[question.id] = opt
+}
+
+const clearAllTriageAnswers = () => {
+  triageAnswers.value = {}
+  suppressedAutoCMs.value = {}
+}
+
+const formatTriageModifiedMetrics = (opt) => {
+  const mods = opt?.triage_cvss_impact?.modified_metrics
+  if (!mods || typeof mods !== 'object') return []
+  return Object.entries(mods)
+    .filter(([k, v]) => Boolean(k) && Boolean(v))
+    .map(([k, v]) => `${k}→${v}`)
+}
+
 const visibleBaseCountermeasures = computed(() => {
   if (showAllCountermeasures.value) {
     return countermeasures.value
@@ -238,7 +356,7 @@ const visibleBaseCountermeasures = computed(() => {
   const base = [...matchedCountermeasures.value]
   const existingIds = new Set(base.map(cm => cm.id))
   for (const cm of countermeasures.value) {
-    if (activeCMs.value[cm.id] === true && !existingIds.has(cm.id)) {
+    if (isCMActive(cm.id) && !existingIds.has(cm.id)) {
       base.push(cm)
       existingIds.add(cm.id)
     }
@@ -317,19 +435,47 @@ const searchVuln = (event) => {
   }, 200)
 }
 
-// Calculate Risk
+// Deterministic API payload & signature (single source for POST /api/calculate/)
+const calculationPayload = computed(() => {
+  if (!customVector.value || !selectedVuln.value || typeof selectedVuln.value !== 'object') {
+    return null
+  }
+  const minimalAnswers = {}
+  for (const qId of Object.keys(triageAnswers.value).sort()) {
+    const ans = triageAnswers.value[qId]
+    if (ans && typeof ans.label === 'string') {
+      minimalAnswers[qId] = { label: ans.label }
+    }
+  }
+  return {
+    cvss_vector: customVector.value,
+    catalog_vector: selectedVuln.value.cvss_vector,
+    triage_family: detectedFamily.value,
+    active_countermeasures: effectiveActiveCMIds.value,
+    technical_answers: minimalAnswers
+  }
+})
+
+const calculationSignature = computed(() => {
+  if (!calculationPayload.value) return ''
+  return JSON.stringify({
+    _vuln: selectedVuln.value?.sys_id || selectedVuln.value?.id || selectedVuln.value?.name || '',
+    ...calculationPayload.value
+  })
+})
+
+// Calculate Risk (guarding against out-of-order responses)
+let latestCalcRequestId = 0
 const calculateRisk = async () => {
-  if (!customVector.value || !selectedVuln.value || typeof selectedVuln.value !== 'object') return
-  const activeIds = Object.keys(activeCMs.value).filter(id => activeCMs.value[id])
-  
+  const payload = calculationPayload.value
+  if (!payload) return
+  const reqId = ++latestCalcRequestId
+
   try {
-    const res = await axios.post(`${apiBaseUrl}/calculate/`, {
-      cvss_vector: customVector.value,
-      catalog_vector: selectedVuln.value.cvss_vector,
-      active_countermeasures: activeIds,
-      technical_answers: triageAnswers.value
-    })
-    currentRisk.value = res.data
+    const res = await axios.post(`${apiBaseUrl}/calculate/`, payload)
+    if (reqId === latestCalcRequestId) {
+      currentRisk.value = res.data
+    }
   } catch (e) {
     console.error('Calculate error:', e)
   }
@@ -349,6 +495,51 @@ const deltaColorClass = (val) => {
   const n = Number(val || 0)
   const rounded = Math.round(n * 10) / 10
   return rounded < 0 ? 'text-emerald-400' : rounded > 0 ? 'text-red-400' : 'text-slate-400'
+}
+
+const triageFactorEffectClass = (factor) => {
+  const effect = String(factor?.effect || '')
+  if (
+    effect.includes('0.0 variazione CVSS') ||
+    effect.includes('Già riflesso nel vettore base') ||
+    effect.includes('Nessuna ulteriore') ||
+    effect.includes('Controllo collegato non attivo')
+  ) {
+    return 'text-slate-400'
+  }
+  if (factor?.posture === 'Aggravante') return 'text-red-400'
+  if (factor?.posture === 'Mitigante') return 'text-emerald-400'
+  return 'text-slate-400'
+}
+
+const formatHeroDeltaBreakdown = (r) => {
+  if (!r) return ''
+  const parts = []
+  if (r.is_profile_modified) {
+    parts.push(`Tab 1: ${formatSignedDelta(r.profile_delta)}`)
+  }
+  if (r.is_triage_aggravated) {
+    parts.push(`Aggravanti Tab 2: ${formatSignedDelta(r.triage_aggravation_delta)}`)
+  }
+  if (parts.length > 0 || Number(r.countermeasure_delta || 0) !== 0) {
+    parts.push(`Mitigazioni: ${formatSignedDelta(r.countermeasure_delta)}`)
+  }
+  return parts.length > 0 ? parts.join(' | ') : 'Da contromisure attive'
+}
+
+const formatVerbaleDeltaBreakdown = (r) => {
+  if (!r) return '_(Nessuna variazione di score)_'
+  const parts = []
+  if (r.is_profile_modified) {
+    parts.push(`Profilazione Tab 1: ${formatSignedDelta(r.profile_delta)}`)
+  }
+  if (r.is_triage_aggravated) {
+    parts.push(`Aggravanti Tab 2: ${formatSignedDelta(r.triage_aggravation_delta)}`)
+  }
+  if (Number(r.countermeasure_delta || 0) !== 0) {
+    parts.push(`Mitigazioni Tab 2/3: ${formatSignedDelta(r.countermeasure_delta)}`)
+  }
+  return parts.length > 0 ? `_(${parts.join('; ')})_` : '_(Nessuna variazione di score)_'
 }
 
 const submetricsById = computed(() => {
@@ -444,19 +635,19 @@ const copyMeetingSummary = () => {
 
   const r = currentRisk.value
 
-  const questionTitleById = Object.fromEntries(
-    (activeTechnicalQuestions.value || []).map(q => [q.id, q.title])
-  )
-
   const mitigationsText = r.applied_mitigations.length > 0
     ? r.applied_mitigations
-        .map(m => `- **[${m.type}] ${m.countermeasure} — ${m.name}**: ${m.effect} (${m.justification})`)
+        .map(m => {
+          const originTag = isAutoActiveFromTab2(m.countermeasure) ? ' (Attivata da Tab 2)' : ''
+          return `- **[${m.type}] ${m.countermeasure} — ${m.name}${originTag}**: ${m.effect} (${m.justification})`
+        })
         .join('\n')
     : '_Nessuna contromisura tecnica attiva._'
 
-  const triageText = Object.keys(triageAnswers.value).length > 0
-    ? Object.entries(triageAnswers.value)
-        .map(([k, v]) => `- **${questionTitleById[k] || k}**: ${v.label} _(${v.posture})_`)
+  const appliedFactors = Array.isArray(r.applied_triage_factors) ? r.applied_triage_factors : []
+  const triageText = appliedFactors.length > 0
+    ? appliedFactors
+        .map(f => `- **${f.question_title}**: ${f.answer_label} _(${f.posture})_ — **${f.effect}** (${f.justification})`)
         .join('\n')
     : '_Nessun chiarimento tecnico annotato._'
 
@@ -472,16 +663,27 @@ const copyMeetingSummary = () => {
     .map(ch => `\`${ch.metric}: ${ch.from} → ${ch.to}\``)
     .join(', ')
 
-  const vectorLines = r.is_profile_modified
-    ? `- **Vettore Base di Catalogo**: \`${r.catalog_vector}\` (Score: **${r.catalog_score}** — ${r.catalog_severity_rating})
-- **Vettore Base Profilato (Tab 1)**: \`${r.original_vector}\` (Score: **${r.original_score}** — ${r.original_severity_rating} | Delta Tab 1: **${formatSignedDelta(r.profile_delta)}** | Modifiche: ${changesInline})`
-    : `- **Vettore Base di Catalogo**: \`${r.catalog_vector}\` (Score: **${r.catalog_score}** — ${r.catalog_severity_rating}) — _Profilo base confermato invariato in Tab 1_`
+  const vectorLineParts = []
+  if (r.is_profile_modified) {
+    vectorLineParts.push(
+      `- **Vettore Base di Catalogo**: \`${r.catalog_vector}\` (Score: **${r.catalog_score}** — ${r.catalog_severity_rating})`
+    )
+    vectorLineParts.push(
+      `- **Vettore Base Profilato (Tab 1)**: \`${r.original_vector}\` (Score: **${r.original_score}** — ${r.original_severity_rating} | Delta Tab 1: **${formatSignedDelta(r.profile_delta)}** | Modifiche: ${changesInline})`
+    )
+  } else {
+    vectorLineParts.push(
+      `- **Vettore Base di Catalogo**: \`${r.catalog_vector}\` (Score: **${r.catalog_score}** — ${r.catalog_severity_rating}) — _Profilo base confermato invariato in Tab 1_`
+    )
+  }
+  if (r.is_triage_aggravated) {
+    vectorLineParts.push(
+      `- **Vettore con Aggravanti Triage (Tab 2)**: \`${r.aggravated_vector}\` (Score: **${r.aggravated_score}** — ${r.aggravated_severity_rating} | Delta Tab 2: **${formatSignedDelta(r.triage_aggravation_delta)}**)`
+    )
+  }
+  const vectorLines = vectorLineParts.join('\n')
 
-  const deltaBreakdown = r.is_profile_modified
-    ? `_(Profilazione Tab 1: ${formatSignedDelta(r.profile_delta)}; Contromisure Tab 3: ${formatSignedDelta(r.countermeasure_delta)})_`
-    : Number(r.countermeasure_delta || 0) < 0
-      ? `_(Contromisure Tab 3: ${formatSignedDelta(r.countermeasure_delta)})_`
-      : `_(Nessuna variazione di score)_`
+  const deltaBreakdown = formatVerbaleDeltaBreakdown(r)
 
   const cweLine = isValidCweCode(selectedVuln.value.cwe_id)
     ? `\n- **CWE**: ${selectedVuln.value.cwe_id}`
@@ -512,33 +714,22 @@ ${mitigationsText}
   setTimeout(() => { copyFeedback.value = false }, 3000)
 }
 
-// Watchers
+// Watchers (single consolidated watcher for POST /api/calculate/)
 watch(selectedVuln, (newVal) => {
+  manualCMs.value = {}
+  suppressedAutoCMs.value = {}
+  triageAnswers.value = {}
+  cmFilterType.value = 'ALL'
+  showAllCountermeasures.value = false
   if (newVal && typeof newVal === 'object' && newVal.cvss_vector) {
     syncSubmetricsFromVector(newVal.cvss_vector)
-    activeCMs.value = {}
-    triageAnswers.value = {}
-    cmFilterType.value = 'ALL'
-    showAllCountermeasures.value = false
-    calculateRisk()
   } else {
     currentRisk.value = null
-    activeCMs.value = {}
-    triageAnswers.value = {}
-    cmFilterType.value = 'ALL'
-    showAllCountermeasures.value = false
   }
 })
 
-watch(activeCMs, () => {
-  calculateRisk()
-}, { deep: true })
-
-watch(triageAnswers, () => {
-  calculateRisk()
-}, { deep: true })
-
-watch(customVector, () => {
+watch(calculationSignature, (newSig) => {
+  if (!newSig) return
   calculateRisk()
 })
 
@@ -627,8 +818,8 @@ onMounted(() => {
           >
             <span>{{ t.name }}</span>
             <span v-if="t.id === 2 && Object.keys(triageAnswers).length > 0" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span v-if="t.id === 3 && Object.values(activeCMs).filter(Boolean).length > 0" class="w-4 h-4 rounded-full bg-blue-900 text-blue-300 text-[10px] flex items-center justify-center font-mono">
-              {{ Object.values(activeCMs).filter(Boolean).length }}
+            <span v-if="t.id === 3 && effectiveActiveCMIds.length > 0" class="w-4 h-4 rounded-full bg-blue-900 text-blue-300 text-[10px] flex items-center justify-center font-mono">
+              {{ effectiveActiveCMIds.length }}
             </span>
           </button>
         </div>
@@ -804,9 +995,19 @@ onMounted(() => {
                 </p>
               </div>
 
-              <span class="px-3 py-1 rounded-full text-xs font-mono font-bold bg-indigo-950 text-indigo-300 border border-indigo-800">
-                Categoria: {{ activeFamilyName }}
-              </span>
+              <div class="flex flex-wrap items-center gap-2 self-start md:self-auto">
+                <button
+                  v-if="Object.keys(triageAnswers).length > 0"
+                  @click="clearAllTriageAnswers"
+                  type="button"
+                  class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 transition-all cursor-pointer"
+                >
+                  Azzera tutte le risposte
+                </button>
+                <span class="px-3 py-1 rounded-full text-xs font-mono font-bold bg-indigo-950 text-indigo-300 border border-indigo-800">
+                  Categoria: {{ activeFamilyName }}
+                </span>
+              </div>
             </div>
 
             <!-- Technical Questions List -->
@@ -818,9 +1019,19 @@ onMounted(() => {
               >
                 <!-- Title & Question to Ask -->
                 <div class="border-b border-slate-800 pb-2.5">
-                  <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 mb-1">
                     <span class="font-mono font-bold text-blue-400">Punto di Confronto #{{ qIdx + 1 }}</span>
-                    <span class="font-semibold text-slate-300">{{ q.title }}</span>
+                    <div class="flex items-center gap-2">
+                      <span class="font-semibold text-slate-300">{{ q.title }}</span>
+                      <button
+                        v-if="triageAnswers[q.id]"
+                        @click="clearTriageAnswer(q)"
+                        type="button"
+                        class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-all cursor-pointer"
+                      >
+                        Azzera risposta
+                      </button>
+                    </div>
                   </div>
                   <div class="text-sm font-bold text-white bg-slate-950/70 p-3 rounded-lg border border-slate-800/80 flex items-start gap-2.5">
                     <span class="text-blue-400 text-base">💬</span>
@@ -846,7 +1057,7 @@ onMounted(() => {
                     <button 
                       v-for="opt in q.options" 
                       :key="opt.label"
-                      @click="triageAnswers[q.id] = opt"
+                      @click="selectTriageOption(q, opt)"
                       type="button"
                       class="p-2.5 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between"
                       :class="[
@@ -870,8 +1081,39 @@ onMounted(() => {
                           </span>
                         </div>
                         <p class="text-[10px] text-slate-400 leading-snug">{{ opt.details }}</p>
+                        <div
+                          v-if="opt.linked_countermeasures?.length || formatTriageModifiedMetrics(opt).length"
+                          class="flex flex-wrap gap-1 mt-2"
+                        >
+                          <span
+                            v-if="opt.linked_countermeasures?.length"
+                            class="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800/80"
+                          >
+                            Attiva: {{ opt.linked_countermeasures.join(', ') }}
+                          </span>
+                          <span
+                            v-for="chip in formatTriageModifiedMetrics(opt)"
+                            :key="chip"
+                            class="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded border"
+                            :class="[
+                              opt.posture === 'Aggravante'
+                                ? 'bg-red-950/80 text-red-300 border-red-800/80'
+                                : opt.posture === 'Mitigante'
+                                  ? 'bg-emerald-950/80 text-emerald-300 border-emerald-800/80'
+                                  : 'bg-slate-800 text-slate-300 border-slate-700'
+                            ]"
+                          >
+                            {{ chip }}
+                          </span>
+                        </div>
                       </div>
                     </button>
+                  </div>
+                  <div
+                    v-if="excludedAutoCMsFromTab2[q.id]?.length"
+                    class="mt-2 px-2.5 py-1.5 rounded-lg bg-amber-950/30 border border-amber-800/40 text-[11px] text-amber-300/90"
+                  >
+                    Nota: {{ excludedAutoCMsFromTab2[q.id].join(', ') }} non auto-attivata perché esclusa per questa tipologia di vulnerabilità.
                   </div>
                 </div>
 
@@ -956,7 +1198,7 @@ onMounted(() => {
                 :key="cm.id"
                 class="p-4 rounded-xl border transition-all flex items-start justify-between gap-3"
                 :class="[
-                  activeCMs[cm.id] 
+                  isCMActive(cm.id)
                     ? 'bg-slate-900 border-blue-500/80 shadow-md ring-1 ring-blue-500/30' 
                     : 'bg-slate-900/50 border-slate-800 hover:border-slate-700'
                 ]"
@@ -971,7 +1213,13 @@ onMounted(() => {
                       {{ cm.type }}
                     </span>
                     <span
-                      v-if="activeCMs[cm.id] && !matchedCountermeasureIds.has(cm.id)"
+                      v-if="isAutoActiveFromTab2(cm.id)"
+                      class="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-800"
+                    >
+                      Attivata da Tab 2
+                    </span>
+                    <span
+                      v-else-if="manualCMs[cm.id] && !matchedCountermeasureIds.has(cm.id)"
                       class="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-800"
                     >
                       Aggiunta manualmente
@@ -979,9 +1227,16 @@ onMounted(() => {
                     <span class="text-[10px] text-slate-500 font-mono">{{ cm.category }}</span>
                   </div>
 
-                  <h3 class="font-bold text-sm text-slate-200 cursor-pointer" @click="activeCMs[cm.id] = !activeCMs[cm.id]">
+                  <h3 class="font-bold text-sm text-slate-200 cursor-pointer" @click="toggleCountermeasure(cm.id)">
                     {{ cm.name }}
                   </h3>
+
+                  <p
+                    v-if="manualCMs[cm.id] && !matchedCountermeasureIds.has(cm.id) && !isAutoActiveFromTab2(cm.id)"
+                    class="mt-1 text-[10px] text-amber-300/90 font-medium"
+                  >
+                    Controllo fuori profilo — verificare applicabilità reale
+                  </p>
 
                   <p class="text-xs text-slate-400 mt-1 leading-relaxed">{{ cm.description }}</p>
 
@@ -991,7 +1246,7 @@ onMounted(() => {
                 </div>
 
                 <div class="pt-1">
-                  <ToggleSwitch v-model="activeCMs[cm.id]" />
+                  <ToggleSwitch :modelValue="isCMActive(cm.id)" @update:modelValue="toggleCountermeasure(cm.id)" />
                 </div>
               </div>
             </div>
@@ -1091,18 +1346,13 @@ onMounted(() => {
 
                     <div class="p-3 bg-slate-950/80 rounded-xl border border-slate-800">
                       <div class="text-[9px] font-bold text-slate-500 uppercase tracking-wider">
-                        {{ currentRisk.is_profile_modified ? 'Delta Complessivo' : 'Delta Contromisure' }}
+                        {{ (currentRisk.is_profile_modified || currentRisk.is_triage_aggravated) ? 'Delta Complessivo' : 'Delta Contromisure' }}
                       </div>
                       <div class="text-lg font-bold font-mono mt-0.5" :class="deltaColorClass(currentRisk.total_delta)">
                         {{ formatSignedDelta(currentRisk.total_delta) }}
                       </div>
                       <div class="text-[10px] text-slate-500">
-                        <template v-if="currentRisk.is_profile_modified">
-                          Tab 1: {{ formatSignedDelta(currentRisk.profile_delta) }} | Tab 3: {{ formatSignedDelta(currentRisk.countermeasure_delta) }}
-                        </template>
-                        <template v-else>
-                          Da contromisure attive
-                        </template>
+                        {{ formatHeroDeltaBreakdown(currentRisk) }}
                       </div>
                     </div>
 
@@ -1183,6 +1433,26 @@ onMounted(() => {
                     </div>
                   </div>
 
+                  <div
+                    v-if="currentRisk.is_triage_aggravated"
+                    class="p-2.5 bg-slate-950 rounded-xl border border-red-800/60 space-y-1.5"
+                  >
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="text-[9px] font-bold uppercase text-red-400">Vettore con Aggravanti (Tab 2)</div>
+                      <div class="flex items-center gap-1.5">
+                        <span class="text-[10px] font-mono text-slate-300">
+                          Score: {{ currentRisk.aggravated_score }}
+                        </span>
+                        <span
+                          class="text-[9px] font-mono font-bold px-2 py-0.5 rounded-full bg-red-950/80 border border-red-800 text-red-300"
+                        >
+                          Delta Tab 2: {{ formatSignedDelta(currentRisk.triage_aggravation_delta) }}
+                        </span>
+                      </div>
+                    </div>
+                    <code class="text-xs font-mono text-red-200 break-all">{{ currentRisk.aggravated_vector }}</code>
+                  </div>
+
                   <div class="p-2.5 bg-slate-950 rounded-xl border border-slate-800">
                     <div class="text-[9px] font-bold uppercase text-blue-400">Vettore Ambientale Modificato</div>
                     <code class="text-xs font-mono text-blue-300 break-all">{{ currentRisk.modified_vector }}</code>
@@ -1208,6 +1478,12 @@ onMounted(() => {
                           >
                             {{ m.type }}
                           </span>
+                          <span
+                            v-if="isAutoActiveFromTab2(m.countermeasure)"
+                            class="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-800"
+                          >
+                            Attivata da Tab 2
+                          </span>
                         </div>
                         <span class="text-[10px] font-mono text-emerald-400">{{ m.effect }}</span>
                       </div>
@@ -1220,32 +1496,38 @@ onMounted(() => {
                 </div>
               </div>
 
-              <!-- Right: Triage Questions Verified in Meeting -->
+              <!-- Right: Triage Questions Verified in Meeting (exclusively from currentRisk.applied_triage_factors) -->
               <div class="bg-slate-800/60 border border-slate-700 rounded-2xl p-5 shadow-sm space-y-3">
                 <h3 class="text-sm font-bold text-white flex items-center gap-2">
                   <span>💬</span> Riscontri Tecnici della Condivisione
                 </h3>
 
-                <div v-if="Object.keys(triageAnswers).length > 0" class="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+                <div v-if="currentRisk.applied_triage_factors?.length > 0" class="space-y-2 max-h-[300px] overflow-y-auto pr-1">
                   <div 
-                    v-for="(ans, qKey) in triageAnswers" 
-                    :key="qKey"
+                    v-for="factor in currentRisk.applied_triage_factors" 
+                    :key="factor.question_id"
                     class="p-2.5 bg-slate-900 rounded-lg border border-slate-800"
                   >
-                    <div class="flex items-center justify-between text-xs mb-0.5">
-                      <span class="font-bold text-slate-200">{{ ans.label }}</span>
+                    <div class="flex flex-wrap items-start justify-between gap-2 text-xs mb-1">
+                      <div>
+                        <div class="text-[10px] text-slate-400 font-semibold">{{ factor.question_title }}</div>
+                        <span class="font-bold text-slate-200">{{ factor.answer_label }}</span>
+                      </div>
                       <span 
-                        class="text-[9px] font-mono px-1.5 py-0.2 rounded font-bold"
+                        class="text-[9px] font-mono px-1.5 py-0.5 rounded font-bold shrink-0"
                         :class="[
-                          ans.posture === 'Mitigante' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' :
-                          ans.posture === 'Aggravante' ? 'bg-red-950 text-red-300 border border-red-800' :
+                          factor.posture === 'Mitigante' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' :
+                          factor.posture === 'Aggravante' ? 'bg-red-950 text-red-300 border border-red-800' :
                           'bg-slate-800 text-slate-300 border border-slate-700'
                         ]"
                       >
-                        {{ ans.posture }}
+                        {{ factor.posture }}
                       </span>
                     </div>
-                    <p class="text-[11px] text-slate-400">{{ ans.details }}</p>
+                    <div class="text-[10px] font-mono font-semibold mb-1" :class="triageFactorEffectClass(factor)">
+                      {{ factor.effect }}
+                    </div>
+                    <p class="text-[11px] text-slate-400 leading-snug">{{ factor.justification }}</p>
                   </div>
                 </div>
 

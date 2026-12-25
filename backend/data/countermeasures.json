@@ -399,14 +399,14 @@
           "MC": "L"
         },
         "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score su confidenzialità",
-        "justification": "Rende i dati incomprensibili e inutilizzabili in caso di furto diretto di supporti di memoria, dump grezzi o snapshot di backup senza accesso contestuale al KMS, declassando l'impatto sulla confidenzialità (MC=L)."
+        "justification": "Rende i dati incomprensibili e inutilizzabili in caso di furto diretto di dischi, backup, snapshot o Object Storage protetto da policy KMS dedicata, declassando l'impatto sulla confidenzialità (MC=L). Nota: la cifratura at-rest/TDE non mitiga vulnerabilità di SQL Injection, poiché le query vengono eseguite tramite il motore DB autenticato che decifra i dati in modo trasparente."
       },
       "operational_metrics": {
         "prevention_capability": "Protezione matematica dell'informazione memorizzata",
         "residual_risk_handling": "Revoca immediata della chiave per neutralizzare dump esfiltrati",
         "attack_surface_reduction": "Eliminazione del rischio di data leak da dismissione hardware"
       },
-      "control_differentiation_note": "Preventive: Impedisce matematicamente la lettura dei dati memorizzati a chiunque non sia autorizzato e privo della chiave crittografica."
+      "control_differentiation_note": "Preventive: Impedisce matematicamente la lettura dei dati memorizzati su dischi, backup, snapshot o Object Storage con policy KMS dedicata a chiunque sia privo della chiave crittografica; non mitiga invece vulnerabilità di SQL Injection in cui le query vengono eseguite tramite il motore DB autenticato."
     },
     {
       "id": "CTRL-ENC-TRANSIT",
@@ -739,12 +739,10 @@
       ],
       "cvss_impact": {
         "modified_metrics": {
-          "MAC": "H",
-          "MC": "L",
-          "MI": "L"
+          "MAC": "H"
         },
         "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score",
-        "justification": "Opera dall'interno del runtime bloccando chiamate distruttive anche di fronte a 0-day sconosciuti. Eleva la complessità dell'exploit (MAC=H) e abbatte radicalmente l'impatto su riservatezza (MC=L) e integrità (MI=L)."
+        "justification": "Opera dall'interno del runtime applicativo intercettando e bloccando pattern di exploit anomali in memoria, innalzando la complessità di sfruttamento (MAC=H). In ottica conservativa non riduce le metriche di impatto (MC/MI), poiché un filtro runtime non abbatte i permessi dell'utenza applicativa né la sensibilità dei dati qualora venga bypassato."
       },
       "operational_metrics": {
         "prevention_capability": "Terminazione immediata del thread malevolo all'interno dell'app",

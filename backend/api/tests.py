@@ -11,6 +11,7 @@ from rest_framework.test import APIClient
 from api.engine import (
     BASE_DIR,
     DATA_DIR,
+    ENV_TO_RANK_KEY,
     METRIC_MITIGATION_RANK,
     MODIFIED_TO_BASE,
     calculate_real_risk,
@@ -454,6 +455,84 @@ class DataIntegrityTests(SimpleTestCase):
         })
         self.assertEqual(fallback_rec["threat"], "Test desc")
 
+    def test_triage_questions_idea15_schema_and_no_double_counting(self):
+        """TC-DATA-08: Validate IDEA-15 technical_triage_questions.json schema, metrics, and anti-double-counting."""
+        with (DATA_DIR / "technical_triage_questions.json").open("r", encoding="utf-8") as f:
+            tq_data = json.load(f)
+        with (DATA_DIR / "countermeasures.json").open("r", encoding="utf-8") as f:
+            cm_list = json.load(f).get("countermeasures", [])
+
+        cm_by_id = {cm["id"]: cm for cm in cm_list}
+        families = tq_data.get("families", {})
+        self.assertEqual(len(families), 6)
+
+        total_questions = 0
+        total_options = 0
+
+        for fam_key, fam in families.items():
+            questions = fam.get("questions", [])
+            total_questions += len(questions)
+            for q in questions:
+                qid = q.get("id")
+                for opt in q.get("options", []):
+                    total_options += 1
+                    posture = opt.get("posture")
+                    linked = opt.get("linked_countermeasures")
+                    self.assertIsInstance(linked, list, f"{qid}/{opt.get('label')}: linked_countermeasures must be list")
+                    for cm_id in linked:
+                        self.assertIsInstance(cm_id, str)
+                        self.assertIn(cm_id, cm_by_id, f"Unknown linked CM {cm_id} in {qid}")
+                    if linked:
+                        self.assertEqual(
+                            posture,
+                            "Mitigante",
+                            f"{qid}/{opt.get('label')}: non-empty linked_countermeasures requires posture=Mitigante",
+                        )
+
+                    tci = opt.get("triage_cvss_impact")
+                    self.assertIsInstance(tci, dict, f"{qid}/{opt.get('label')}: triage_cvss_impact must be dict")
+                    mods = tci.get("modified_metrics")
+                    justification = tci.get("justification")
+                    self.assertIsInstance(mods, dict, f"{qid}/{opt.get('label')}: modified_metrics must be dict")
+                    self.assertIsInstance(justification, str)
+                    self.assertTrue(justification.strip(), f"{qid}/{opt.get('label')}: empty justification")
+
+                    has_preventive_cm = any(
+                        cm_by_id[cid].get("type") == "Preventive" for cid in linked
+                    )
+                    if has_preventive_cm:
+                        self.assertEqual(
+                            mods,
+                            {},
+                            f"Double-counting violation in {qid}/{opt.get('label')}: Preventive CM linked with non-empty modified_metrics",
+                        )
+
+                    for mod_key, target_val in mods.items():
+                        self.assertIn(
+                            mod_key,
+                            ENV_TO_RANK_KEY,
+                            f"Invalid modified metric key {mod_key} in {qid}/{opt.get('label')}",
+                        )
+                        rank_key = ENV_TO_RANK_KEY[mod_key]
+                        self.assertIn(
+                            target_val,
+                            METRIC_MITIGATION_RANK[rank_key],
+                            f"Invalid modified metric value {mod_key}:{target_val} in {qid}/{opt.get('label')}",
+                        )
+                        if mod_key in ("MC", "MI", "MA"):
+                            self.assertNotEqual(
+                                target_val,
+                                "N",
+                                f"Conservative model violation in {qid}/{opt.get('label')}: {mod_key}:N",
+                            )
+
+                    if posture == "Neutro":
+                        self.assertEqual(linked, [], f"Neutro option {qid}/{opt.get('label')} must have empty linked_countermeasures")
+                        self.assertEqual(mods, {}, f"Neutro option {qid}/{opt.get('label')} must have empty modified_metrics")
+
+        self.assertEqual(total_questions, 15)
+        self.assertEqual(total_options, 40)
+
 
 class EngineUnitTests(SimpleTestCase):
     def test_load_countermeasures_map_from_data_dir_and_no_hardcoded_ids(self):
@@ -690,6 +769,218 @@ class EngineUnitTests(SimpleTestCase):
         res_4 = calculate_real_risk(prof_1, [], catalog_vector_str="INVALID")
         self.assertIn("error", res_4)
 
+    def test_two_phase_triage_aggravants_mitigants_and_delta_identity(self):
+        """TC-ENG-11: Two-phase triage calculation (Phase 1 aggravants -> Phase 2 mitigants/CMs) and 3-delta algebraic identity."""
+        # Caso 1: No Method to Change Password (5.3) & BLK-03 Opzione A
+        vec_pwd = "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"
+        res_1a = calculate_real_risk(
+            vec_pwd,
+            ["CTRL-MFA"],
+            technical_answers={"auth_mfa_enforced": {"label": "MFA Obbligatorio su Tutti gli Utenti"}},
+        )
+        self.assertEqual(res_1a["aggravated_score"], 5.3)
+        self.assertEqual(res_1a["real_risk_score"], 3.7)
+        self.assertEqual(res_1a["triage_aggravation_delta"], 0.0)
+        self.assertEqual(res_1a["countermeasure_delta"], -1.6)
+        self.assertEqual(res_1a["total_delta"], -1.6)
+
+        res_1b = calculate_real_risk(
+            vec_pwd,
+            [],
+            technical_answers={"auth_mfa_enforced": {"label": "Nessun MFA (Solo Password Singola)"}},
+        )
+        self.assertEqual(res_1b["aggravated_score"], 6.1)
+        self.assertEqual(res_1b["real_risk_score"], 6.1)
+        self.assertEqual(res_1b["severity_rating"], "Medium")
+        self.assertEqual(res_1b["triage_aggravation_delta"], 0.8)
+        self.assertEqual(res_1b["total_delta"], 0.8)
+        self.assertIs(res_1b["is_triage_aggravated"], True)
+        self.assertNotIn("contromisure attive", res_1b["action_guidance"].lower())
+        self.assertNotIn("compensative", res_1b["action_guidance"].lower())
+
+        res_1c = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N",
+            [],
+            technical_answers={"auth_mfa_enforced": {"label": "Nessun MFA (Solo Password Singola)"}},
+        )
+        self.assertEqual(res_1c["original_score"], 0.0)
+        self.assertEqual(res_1c["aggravated_score"], 0.0)
+        self.assertEqual(res_1c["real_risk_score"], 0.0)
+        self.assertEqual(res_1c["severity_rating"], "None")
+        self.assertEqual(res_1c["triage_aggravation_delta"], 0.0)
+        self.assertEqual(res_1c["total_delta"], 0.0)
+
+        # Caso 2: Reflected XSS (6.1 -> 8.2, and with CTRL-CSP -> 6.9; C:H 8.2 -> 6.1 with HttpOnly)
+        vec_xss = "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N"
+        xss_agg_ans = {
+            "xss_cookie_flags": {"label": "Sessione memorizzata in LocalStorage / Cookie senza HttpOnly"}
+        }
+        res_2a = calculate_real_risk(vec_xss, [], technical_answers=xss_agg_ans)
+        self.assertEqual(res_2a["aggravated_score"], 8.2)
+        self.assertEqual(res_2a["real_risk_score"], 8.2)
+        self.assertEqual(res_2a["severity_rating"], "High")
+        self.assertEqual(res_2a["triage_aggravation_delta"], 2.1)
+
+        res_2b = calculate_real_risk(vec_xss, ["CTRL-CSP"], technical_answers=xss_agg_ans)
+        self.assertEqual(res_2b["aggravated_score"], 8.2)
+        self.assertEqual(res_2b["real_risk_score"], 6.9)
+        self.assertEqual(res_2b["triage_aggravation_delta"], 2.1)
+        self.assertEqual(res_2b["countermeasure_delta"], -1.3)
+        self.assertEqual(res_2b["total_delta"], 0.8)
+
+        vec_xss_ch = "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:H/I:L/A:N"
+        res_2c = calculate_real_risk(
+            vec_xss_ch,
+            [],
+            technical_answers={"xss_cookie_flags": {"label": "HttpOnly e Secure Attivi"}},
+        )
+        self.assertEqual(res_2c["real_risk_score"], 6.1)
+        self.assertEqual(res_2c["countermeasure_delta"], -2.1)
+
+        # Caso 3: SQLi
+        res_3a = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            [],
+            technical_answers={"sqli_privileges": {"label": "DBA / Root / sa (Superuser)"}},
+        )
+        self.assertEqual(res_3a["aggravated_score"], 10.0)
+        self.assertEqual(res_3a["triage_aggravation_delta"], 0.2)
+
+        res_3b = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+            [],
+            technical_answers={"sqli_privileges": {"label": "DBA / Root / sa (Superuser)"}},
+        )
+        self.assertEqual(res_3b["aggravated_score"], 10.0)
+        self.assertEqual(res_3b["triage_aggravation_delta"], 1.2)
+
+        # Caso 3c (BLK-04):
+        # (a) SQLi 9.8 + DBA/Root (10.0) + CTRL-WAF + CTRL-RASP non deve declassare a Medium
+        res_3c_a = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            ["CTRL-WAF", "CTRL-RASP"],
+            technical_answers={"sqli_privileges": {"label": "DBA / Root / sa (Superuser)"}},
+        )
+        self.assertEqual(res_3c_a["aggravated_score"], 10.0)
+        self.assertEqual(res_3c_a["real_risk_score"], 8.9)
+        self.assertEqual(res_3c_a["severity_rating"], "High")
+        self.assertEqual(res_3c_a["action_priority"], "P2 - High Priority")
+
+        # (b) Composizione Fase 1 -> Fase 2 (CR:H preservato, MI:L omesso perche' tornato a base I:L)
+        res_3c_b = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+            ["CTRL-PREP-STMT"],
+            technical_answers={
+                "sqli_data_exposure": {"label": "Credenziali, Password Hash o PII Regolamentate"}
+            },
+        )
+        self.assertEqual(res_3c_b["aggravated_score"], 9.6)
+        self.assertLess(res_3c_b["real_risk_score"], 9.6)
+        self.assertEqual(res_3c_b["triage_aggravation_delta"], 3.1)
+        self.assertLess(res_3c_b["countermeasure_delta"], 0.0)
+        self.assertIn("CR:H", res_3c_b["modified_vector"])
+        self.assertNotIn("MI:L", res_3c_b["modified_vector"])
+
+        # Caso 4 (BLK-01 & BLK-02): SSRF
+        vec_ssrf = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+        res_4a = calculate_real_risk(
+            vec_ssrf,
+            [],
+            technical_answers={
+                "ssrf_imds_access": {"label": "IMDSv1 Abilitato (Richieste GET senza Header)"}
+            },
+        )
+        self.assertEqual(res_4a["aggravated_score"], 8.6)
+        self.assertEqual(res_4a["triage_aggravation_delta"], 1.1)
+
+        # BLK-02: Egress Firewall Rigido e' modificatore diretto MAC:H (senza CTRL-NET-SEG / MAV:A)
+        res_4b = calculate_real_risk(
+            vec_ssrf,
+            [],
+            technical_answers={
+                "ssrf_imds_access": {"label": "IMDSv1 Abilitato (Richieste GET senza Header)"},
+                "ssrf_network_egress": {
+                    "label": "Egress Firewall Rigido (Blocco IP Privati e Loopback)"
+                },
+            },
+        )
+        self.assertEqual(res_4b["aggravated_score"], 8.6)
+        self.assertEqual(res_4b["real_risk_score"], 6.8)
+        self.assertEqual(res_4b["countermeasure_delta"], -1.8)
+        self.assertEqual(res_4b["total_delta"], -0.7)
+        self.assertNotIn("MAV:A", res_4b["modified_vector"])
+        self.assertIn("MAC:H", res_4b["modified_vector"])
+        self.assertIn("MS:C", res_4b["modified_vector"])
+
+        # BLK-01 anti-collisione: Nessun Filtro di Uscita (MS:C) preservato con IMDSv2 (MAC:H) e On-Premise (Neutro)
+        res_4c = calculate_real_risk(
+            vec_ssrf,
+            [],
+            technical_answers={
+                "ssrf_network_egress": {"label": "Nessun Filtro di Uscita verso la LAN/VPC"},
+                "ssrf_imds_access": {
+                    "label": "IMDSv2 Obbligatorio (Token Required) o IMDS Disabilitato"
+                },
+            },
+        )
+        self.assertEqual(res_4c["aggravated_score"], 8.6)
+        self.assertEqual(res_4c["real_risk_score"], 6.8)
+        self.assertIn("MS:C", res_4c["modified_vector"])
+        self.assertIn("MAC:H", res_4c["modified_vector"])
+
+        res_4d = calculate_real_risk(
+            vec_ssrf,
+            [],
+            technical_answers={
+                "ssrf_network_egress": {"label": "Nessun Filtro di Uscita verso la LAN/VPC"},
+                "ssrf_imds_access": {"label": "Ambiente On-Premise / Nessun Metadata Service"},
+            },
+        )
+        self.assertEqual(res_4d["aggravated_score"], 8.6)
+        self.assertEqual(res_4d["real_risk_score"], 8.6)
+        self.assertIn("MS:C", res_4d["modified_vector"])
+
+        # Caso 5: Guardia original_score == 0.0 aggravato (con triage_family esplicita)
+        res_5 = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N",
+            [],
+            technical_answers={"cloud_encryption": {"label": "Nessuna Cifratura"}},
+            triage_family="cloud_misconfig",
+        )
+        self.assertEqual(res_5["aggravated_score"], 7.5)
+        self.assertEqual(res_5["real_risk_score"], 7.5)
+        self.assertEqual(res_5["action_priority"], "P2 - High Priority")
+
+        # Caso 6: gen_logging_alerting Detective/MTTD 0.0
+        res_6 = calculate_real_risk(
+            vec_pwd,
+            [],
+            technical_answers={"gen_logging_alerting": {"label": "Nessun Log dei Tentativi Falliti"}},
+        )
+        self.assertEqual(res_6["triage_aggravation_delta"], 0.0)
+        self.assertIs(res_6["is_triage_aggravated"], False)
+        self.assertEqual(len(res_6["applied_triage_factors"]), 1)
+        self.assertIn("0.0", res_6["applied_triage_factors"][0]["effect"])
+
+        # Caso 7: Identita' algebrica dei 3 delta (Tab 1 + Tab 2 + Tab 3)
+        res_7 = calculate_real_risk(
+            "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+            ["CTRL-PREP-STMT"],
+            technical_answers={
+                "sqli_data_exposure": {"label": "Credenziali, Password Hash o PII Regolamentate"}
+            },
+            catalog_vector_str="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+        )
+        self.assertEqual(
+            round(
+                res_7["profile_delta"]
+                + res_7["triage_aggravation_delta"]
+                + res_7["countermeasure_delta"],
+                1,
+            ),
+            res_7["total_delta"],
+        )
+
 
 class ApiEndpointTests(SimpleTestCase):
     def setUp(self):
@@ -893,6 +1184,185 @@ class ApiEndpointTests(SimpleTestCase):
         self.assertEqual(res["profile_delta"], -1.0)
         self.assertLess(res["countermeasure_delta"], 0.0)
         self.assertEqual(res["total_delta"], round(res["real_risk_score"] - 7.5, 1))
+
+    def test_calculate_endpoint_triage_validation_and_anti_tampering(self):
+        """TC-API-07: Validate technical_answers type, enforce server-side anti-tampering, anti-cross-family, temporal stripping, and payload bounds."""
+        vec_xss = "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:H/I:L/A:N"
+        for bad_ta in (["bad"], "bad", 123):
+            resp = self.client.post(
+                "/api/calculate/",
+                {
+                    "cvss_vector": vec_xss,
+                    "active_countermeasures": [],
+                    "technical_answers": bad_ta,
+                },
+                format="json",
+            )
+            self.assertEqual(
+                resp.status_code,
+                400,
+                f"Expected HTTP 400 for technical_answers={bad_ta!r}, got {resp.status_code}",
+            )
+            self.assertIn("error", resp.json())
+
+        # Anti-tampering: client attempts to forge posture=Aggravante & MC:H/MI:H on a Mitigante option
+        tamper_resp = self.client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": vec_xss,
+                "active_countermeasures": [],
+                "technical_answers": {
+                    "xss_cookie_flags": {
+                        "label": "HttpOnly e Secure Attivi",
+                        "posture": "Aggravante",
+                        "triage_cvss_impact": {"modified_metrics": {"MC": "H", "MI": "H"}},
+                    }
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(tamper_resp.status_code, 200)
+        tamper_body = tamper_resp.json()
+        self.assertIn("MC:L", tamper_body["modified_vector"])
+        self.assertEqual(tamper_body["real_risk_score"], 6.1)
+        self.assertIs(tamper_body["is_triage_aggravated"], False)
+
+        # Non auto-iniezione linked_countermeasures when CTRL-MFA is not active in Tab 3
+        no_inject_resp = self.client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+                "active_countermeasures": [],
+                "technical_answers": {
+                    "auth_mfa_enforced": {"label": "MFA Obbligatorio su Tutti gli Utenti"}
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(no_inject_resp.status_code, 200)
+        no_inject_body = no_inject_resp.json()
+        self.assertEqual(no_inject_body["real_risk_score"], 5.3)
+        self.assertEqual(len(no_inject_body["applied_triage_factors"]), 1)
+        effect = no_inject_body["applied_triage_factors"][0]["effect"]
+        self.assertIn("non attivo", effect.lower())
+        self.assertIn("CTRL-MFA", effect)
+
+        # BLK-05.1: Anti-Cross-Family Injection
+        cross_fam_resp = self.client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": vec_xss,
+                "active_countermeasures": [],
+                "technical_answers": {
+                    "xss_cookie_flags": {"label": "HttpOnly e Secure Attivi"},
+                    "sqli_privileges": {"label": "DBA / Root / sa (Superuser)"},
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(cross_fam_resp.status_code, 400)
+        self.assertIn("error", cross_fam_resp.json())
+
+        generic_mismatch_resp = self.client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": vec_xss,
+                "active_countermeasures": [],
+                "triage_family": "generic",
+                "technical_answers": {
+                    "cloud_encryption": {"label": "Nessuna Cifratura"},
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(generic_mismatch_resp.status_code, 400)
+        self.assertIn("error", generic_mismatch_resp.json())
+
+        invalid_fam_resp = self.client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": vec_xss,
+                "active_countermeasures": [],
+                "triage_family": "invalid_family",
+            },
+            format="json",
+        )
+        self.assertEqual(invalid_fam_resp.status_code, 400)
+        self.assertIn("error", invalid_fam_resp.json())
+
+        xss_with_generic_resp = self.client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": vec_xss,
+                "active_countermeasures": [],
+                "triage_family": "xss",
+                "technical_answers": {
+                    "xss_cookie_flags": {"label": "HttpOnly e Secure Attivi"},
+                    "gen_logging_alerting": {"label": "Nessun Log dei Tentativi Falliti"},
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(xss_with_generic_resp.status_code, 200)
+        self.assertEqual(len(xss_with_generic_resp.json()["applied_triage_factors"]), 2)
+
+        # BLK-05.2: Temporal Metric Smuggling (E:, RL:, RC: strippati, nessuno sconto temporale)
+        clean_base_vec = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        smuggled_vec = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:U/RL:O/RC:U"
+        clean_resp = self.client.post(
+            "/api/calculate/",
+            {"cvss_vector": clean_base_vec, "active_countermeasures": ["CTRL-WAF"]},
+            format="json",
+        )
+        smuggled_resp = self.client.post(
+            "/api/calculate/",
+            {"cvss_vector": smuggled_vec, "active_countermeasures": ["CTRL-WAF"]},
+            format="json",
+        )
+        self.assertEqual(clean_resp.status_code, 200)
+        self.assertEqual(smuggled_resp.status_code, 200)
+        clean_body = clean_resp.json()
+        smuggled_body = smuggled_resp.json()
+        for prefix in ("E:", "RL:", "RC:"):
+            self.assertNotIn(prefix, smuggled_body["modified_vector"])
+            self.assertNotIn(prefix, smuggled_body["aggravated_vector"])
+        self.assertEqual(smuggled_body["modified_vector"], clean_body["modified_vector"])
+        self.assertEqual(smuggled_body["real_risk_score"], clean_body["real_risk_score"])
+
+        # BLK-05.4: Payload Bounds
+        too_many_cms_resp = self.client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": clean_base_vec,
+                "active_countermeasures": [f"CTRL-{i}" for i in range(65)],
+            },
+            format="json",
+        )
+        self.assertEqual(too_many_cms_resp.status_code, 400)
+        self.assertIn("error", too_many_cms_resp.json())
+
+        too_many_ta_resp = self.client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": clean_base_vec,
+                "active_countermeasures": [],
+                "technical_answers": {f"q_{i}": {"label": "x"} for i in range(33)},
+            },
+            format="json",
+        )
+        self.assertEqual(too_many_ta_resp.status_code, 400)
+        self.assertIn("error", too_many_ta_resp.json())
+
+        oversized_vec_resp = self.client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": f"{clean_base_vec}/" + ("A" * 220),
+                "active_countermeasures": [],
+            },
+            format="json",
+        )
+        self.assertEqual(oversized_vec_resp.status_code, 400)
+        self.assertIn("error", oversized_vec_resp.json())
 
 
 class MatchingContractTests(SimpleTestCase):
@@ -1117,3 +1587,37 @@ class FrontendContractTests(SimpleTestCase):
         self.assertNotIn("v-html", source)
         self.assertNotIn("CTRL-", source)
         self.assertNotIn("Riduzione", source)
+
+    def test_frontend_app_vue_idea15_tab2_sync_reset_and_aggravants(self):
+        """TC-UI-09: Static check on frontend/src/App.vue for Idea 15 Tab 2 sync, reset controls, aggravants, and hygiene."""
+        app_vue = BASE_DIR.parent / "frontend" / "src" / "App.vue"
+        if not app_vue.exists():
+            self.skipTest("frontend/src/App.vue not mounted inside backend container")
+
+        source = app_vue.read_text(encoding="utf-8")
+        for token in (
+            "triage_family",
+            "manualCMs",
+            "suppressedAutoCMs",
+            "autoCMsMapFromTab2",
+            "isCountermeasureExcludedForVuln",
+            "selectTriageOption",
+            "clearTriageAnswer",
+            "clearAllTriageAnswers",
+            "Azzera risposta",
+            "Azzera tutte le risposte",
+            "Attivata da Tab 2",
+            "Controllo fuori profilo",
+            "Vettore con Aggravanti (Tab 2)",
+            "applied_triage_factors",
+            "calculationSignature",
+        ):
+            self.assertIn(token, source)
+
+        for forbidden in (
+            "v-html",
+            "CTRL-",
+            "Riduzione",
+            "currentRisk.technical_answers",
+        ):
+            self.assertNotIn(forbidden, source)

@@ -48,6 +48,27 @@ Le fondamenta del tool garantiscono valutazioni trasparenti, difendibili e pront
 
 ---
 
+## `IDEA-15` — Tab 2 Attivo: Auto-Attivazione Contromisure, Aggravanti Real-Time & Reset Risposte *(Validata)*
+
+### Cosa è stato migliorato (in parole semplici)
+- **Le risposte del Tab 2 ora aggiornano il punteggio in tempo reale**:
+  - Scegliere una risposta **`Mitigante`** può **attivare automaticamente la contromisura collegata nel Tab 3** (badge blu/indaco **`Attivata da Tab 2`**, comunque spegnibile a mano se serve) oppure applicare una mitigazione diretta prudente, riducendo subito lo score in alto.
+  - Scegliere una risposta **`Aggravante`** (es. *LocalStorage senza HttpOnly*, *DBA/Root*, *IMDSv1*, *Nessun MFA*) aggiorna subito il punteggio **verso l'alto** mostrando un Delta positivo in rosso (**`+`**).
+- **Chip chiari sulle opzioni del Tab 2**: sotto alle risposte vedi in anticipo se accenderanno una contromisura (**`Attiva: ...`**) e quali parametri CVSS verranno toccati (chip verdi o rossi).
+- **Reset semplice se clicchi per sbaglio**: puoi **ricliccare la stessa risposta** per deselezionarla, oppure usare **`Azzera risposta`** (sulla singola domanda) o **`Azzera tutte le risposte`** (in alto a destra nel Tab 2). Rientrano immediatamente aggravanti e contromisure auto-attivate, senza toccare eventuali controlli che avevi acceso a mano nel Tab 3.
+- **Chiarezza visiva nel Tab 3 e nel Tab 4**:
+  - Nel **Tab 3** distingui a colpo d'occhio i controlli **`Attivata da Tab 2`** (badge blu/indaco) da quelli **`Aggiunta manualmente`** (badge ambra con l'avviso *"Controllo fuori profilo — verificare applicabilità reale"*).
+  - Nel **Tab 4** compare il nuovo riquadro **`Vettore con Aggravanti (Tab 2)`** quando emergono aggravanti, il **`Delta Complessivo`** scomposto tra **`Tab 1`**, **`Aggravanti Tab 2`** e **`Mitigazioni`**, e il verbale Markdown riporta ogni riscontro del tavolo con effetto, motivazione e origine delle contromisure.
+
+### Come provarlo subito
+1. Nel **Tab `1. Profilazione & CVSS`** cerca **`No Method to Change Password`** (Base CVSS **`5.3`**).
+2. Vai al **Tab `2. Domande Triage Ingegneria`**:
+   - Seleziona **`MFA Obbligatorio`**: lo score in alto scende subito **`5.3 → 3.7`**.
+   - Cambia risposta e seleziona **`Nessun MFA`**: lo score in alto sale subito **`5.3 → 6.1`** (con Delta rosso **`+0.8`**) e nel **Tab 4** vedi il riquadro **`Vettore con Aggravanti (Tab 2)`**.
+   - **Riclicca `Nessun MFA`** (oppure premi **`Azzera risposta`**): lo score rientra immediatamente a **`5.3`** senza perdere eventuali contromisure accese a mano nel Tab 3.
+
+---
+
 ## Prossimi passi in roadmap *(non ancora attivi)*
 
 Tra le idee già censite nel backlog (non ancora rilasciate in questa versione) ci sono:

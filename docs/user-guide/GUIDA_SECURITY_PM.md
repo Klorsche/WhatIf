@@ -21,7 +21,7 @@ Nei tavoli di triage capita spesso che:
 ### La Barra in Alto (sempre visibile)
 Appena selezioni una vulnerabilità, nella barra superiore vedi in tempo reale **4 indicatori**:
 - **`Base CVSS`** *(diventa **`Catalogo → Tab 1`** se modifichi almeno una metrica nel Tab 1)*: il punteggio teorico di partenza della vulnerabilità, e l'eventuale punteggio ricalcolato dopo la profilazione operativa.
-- **`Contextualized`**: il punteggio finale dopo profilazione Tab 1 e contromisure attive Tab 3.
+- **`Contextualized`**: il punteggio finale dopo profilazione Tab 1, eventuali aggravanti/mitigazioni emerse nel Tab 2 e contromisure attive Tab 3.
   - Rosso (`9.0 – 10.0`): Critical
   - Arancione (`7.0 – 8.9`): High
   - Giallo (`4.0 – 6.9`): Medium
@@ -57,11 +57,15 @@ Per ogni **`Punto di Confronto`**:
 - **`Cosa Chiedere in Riunione`**: leggi o parafrasa questa domanda al team.
 - **`Cosa deve ascoltare l'analista`** (riquadro ambra): un suggerimento pratico per capire se la risposta ridimensiona davvero il rischio dichiarato dal pentester.
 - **`Risposta / Riscontro Tecnico del Team`**: clicca l'opzione emersa dal tavolo. Ogni risposta mostra un badge colorato:
-  - Verde **`Mitigante`**: riduce l'esposizione o l'impatto pratico.
-  - Grigio **`Neutro`**: situazione intermedia o standard.
-  - Rosso **`Aggravante`**: conferma una condizione che facilita l'attacco.
+  - Verde **`Mitigante`**: riduce l'esposizione o l'impatto pratico (può auto-attivare una contromisura nel Tab 3 o mitigare subito lo score).
+  - Grigio **`Neutro`**: situazione intermedia o standard (nessuna variazione numerica).
+  - Rosso **`Aggravante`**: conferma una condizione che facilita o peggiora l'attacco (alza subito il punteggio in tempo reale con Delta positivo **`+`**).
+- **Chip informativi sulle opzioni**: sotto la descrizione di alcune risposte trovi dei piccoli chip che anticipano subito l'effetto pratico:
+  - Chip verde **`Attiva: ...`**: indica quale contromisura del Tab 3 verrà accesa automaticamente scegliendo quella risposta (es. `Attiva: CM-02`). Se un controllo non è compatibile con la vulnerabilità selezionata, compare una breve nota che spiega perché non viene auto-attivato.
+  - Chip colorati sulle metriche (verde per `Mitigante`, rosso per `Aggravante`): anticipano in modo sintetico il parametro CVSS interessato dalla scelta.
+- **Correggere o togliere una risposta**: se hai cliccato un'opzione per sbaglio (o il team non conferma quel dettaglio), puoi **ricliccare la stessa risposta** per deselezionarla, oppure cliccare **`Azzera risposta`** su quella singola domanda. Per ripartire da zero sul Tab 2 c'è il pulsante **`Azzera tutte le risposte`** in alto a destra. In entrambi i casi rientrano subito aggravanti e contromisure auto-attivate, **senza spegnere** i controlli che avevi attivato manualmente nel Tab 3.
 
-Le scelte fatte qui accendono un pallino verde sul Tab 2 e vengono riportate in modo chiaro nel **Tab 4** e nel **Verbale** finale.
+Le scelte fatte qui accendono un pallino verde sul Tab 2, aggiornano subito il punteggio in alto e vengono riportate con effetto e motivazione nel **Tab 4** e nel **Verbale** finale.
 
 ---
 
@@ -76,10 +80,15 @@ Qui vedi inizialmente **solo le contromisure pertinenti** alla vulnerabilità se
 | **`Preventive`** *(14 nel catalogo)* | Verde | Blocca o rende molto più difficile l'attacco **prima** che vada a segno (es. WAF, MFA, Cifratura, Segmentazione, CSP, Prepared Statements, Hardening, Anti-DDoS, API Gateway, PAM, Rate Limiting, Firma Digitale/JWT, RASP). | **Abbassa il punteggio in modo prudente e conservativo**, senza mai peggiorarlo né azzerarlo artificialmente. |
 | **`Detective`** *(2 nel catalogo)* | Viola | Non impedisce l'attacco, ma **lo scopre e lo segnala in fretta** riducendo i tempi di reazione (**MTTD**): `Centralized Logging & SIEM Integration` ed `Endpoint Detection and Response (EDR/XDR)`. | **Nessuna modifica numerica (`0.0`)** per non falsare la gravità intrinseca del problema. Viene comunque tracciata nel verbale come difesa di monitoraggio. |
 
+#### Come riconoscere l'origine di una contromisura attiva
+Quando accendi (o il tool accende per te) uno switch nel Tab 3, un badge colorato ti aiuta a ricordare da dove nasce la scelta:
+- **Badge blu/indaco `Attivata da Tab 2`**: indica un controllo acceso automaticamente perché hai scelto una risposta **`Mitigante`** nel Tab 2. Resti comunque libero di **spegnerlo a mano** con lo switch se in riunione emerge che nella pratica quel controllo non è attivo su quel sistema.
+- **Badge ambra `Aggiunta manualmente`**: compare quando attivi un controllo **fuori profilo** (cioè scelto dal catalogo completo dopo aver cliccato **`Mostra tutte (16)`**, ma non suggerito automaticamente per quella vulnerabilità). Sotto il titolo vedrai anche il promemoria *"Controllo fuori profilo — verificare applicabilità reale"*.
+
 #### Se manca una contromisura tra quelle suggerite: **`Mostra tutte (16)`**
 - In alto a destra clicca **`Mostra tutte (16)`** (diventa **`Catalogo completo (16)`**) per vedere tutte le contromisure aziendali disponibili.
 - Attiva lo switch della difesa confermata dal team.
-- Accanto al controllo comparirà il badge ambra **`Aggiunta manualmente`**, che segnala in modo trasparente che è stata scelta oltre al suggerimento automatico.
+- Accanto al controllo comparirà il badge ambra **`Aggiunta manualmente`** con l'avviso *"Controllo fuori profilo — verificare applicabilità reale"*, così resterà trasparente in riunione e nel verbale che è stata scelta oltre al suggerimento automatico.
 - Puoi sempre filtrare tra **`Tutte`**, **`Preventive`** e **`Detective`**.
 
 > Consiglio operativo: attiva **solo** le contromisure confermate dal team (meglio se con una breve evidenza o conferma di Ingegneria). Se un controllo è "previsto tra 3 mesi", non va acceso come mitigazione già attiva.
@@ -92,15 +101,16 @@ Qui vedi inizialmente **solo le contromisure pertinenti** alla vulnerabilità se
 - **Cerchio del `Contextualized Severity Score`**: punteggio finale e fascia (`Critical`, `High`, `Medium`, `Low`, `None`).
 - **3 riquadri di confronto**:
   - **`Base CVSS (Catalogo)`** *(oppure **`Base CVSS (Catalogo → Tab 1)`** con `Delta Tab 1` se hai modificato metriche nel Tab 1; altrimenti vedi *"Confermato in Tab 1"*).*
-  - **`Delta Contromisure`** *(oppure **`Delta Complessivo`** se hai modificato il Tab 1, con la scomposizione chiara **`Tab 1: ... | Tab 3: ...`**).* Il segno mostra **`-`** se il rischio scende, **`+`** se sale, **`0.0`** se invariato.
+  - **`Delta Contromisure`** *(diventa **`Delta Complessivo`** se hai modificato il Tab 1 oppure hai selezionato un'aggravante nel Tab 2, con la scomposizione chiara tra **`Tab 1`**, **`Aggravanti Tab 2`** e **`Mitigazioni`**).* Il segno mostra **`-`** se il rischio scende, **`+`** se sale, **`0.0`** se invariato.
   - **`Priorità Concordata`** (`P1`–`P4`).
 - **`Guida Operativa Ingegneria`**: indicazione concreta coerente con il punteggio e le mitigazioni attive (incluso il caso **`0.0`**, trattato come finding informativo **`P4 - Informational / None`** senza urgenze fittizie).
 - **`Tracciabilità Tecnica dei Vettori CVSS`**:
   - Mostra sempre il **`Vettore Base di Catalogo`**: se non hai toccato le metriche nel Tab 1, compare il badge verde **`Confermato invariato in Tab 1`**.
   - Se nel Tab 1 hai modificato almeno una metrica (es. `AV` da `Network` ad `Adjacent`), compare il riquadro ambra **`Vettore Base Profilato (Tab 1)`** con il punteggio ricalcolato, il `Delta Tab 1` e i **chip riassuntivi** delle metriche cambiate insieme alla sotto-opzione operativa scelta (es. `AV: N → A — Corporate VPN / Tunnel Gateway`).
-  - Mostra il **`Vettore Ambientale Modificato`** e l'elenco **`Effetti delle Contromisure Attive`**.
-- **`Riscontri Tecnici della Condivisione`**: riepiloga le risposte registrate nel Tab 2.
-- Pulsante **`Copia Verbale per Ingegneria`**: copia il riassunto completo in formato Markdown ordinato, pronto da incollare in **Jira**, **Confluence** o per evidenza **Audit**. Oltre al confronto **Catalogo → Tab 1 → Ambientale** e al **`Delta Complessivo vs Catalogo`**, il verbale include ora la sezione **`Profilazione Operativa CVSS (Tab 1)`** con tutte e 8 le metriche e la relativa sotto-label operativa scelta (anche quando la lettera CVSS è rimasta invariata ma hai selezionato una descrizione più precisa, come *Internal Routable LAN*).
+  - Se nel Tab 2 hai selezionato almeno una risposta **`Aggravante`** che peggiora il contesto, compare il riquadro rosso **`Vettore con Aggravanti (Tab 2)`** con il punteggio aggiornato verso l'alto e il badge **`Delta Tab 2: +...`**.
+  - Mostra il **`Vettore Ambientale Modificato`** e l'elenco **`Effetti delle Contromisure Attive`** (dove i controlli accesi dal Tab 2 mostrano anche il badge **`Attivata da Tab 2`**).
+- **`Riscontri Tecnici della Condivisione`**: riepiloga ogni risposta registrata nel Tab 2 con domanda, opzione scelta, badge (`Mitigante`/`Neutro`/`Aggravante`), effetto sul punteggio e motivazione sintetica.
+- Pulsante **`Copia Verbale per Ingegneria`**: copia il riassunto completo in formato Markdown ordinato, pronto da incollare in **Jira**, **Confluence** o per evidenza **Audit**. Oltre al confronto **Catalogo → Tab 1 → Aggravanti (Tab 2) → Ambientale** e al **`Delta Complessivo vs Catalogo`** scomposto (`Profilazione Tab 1`, `Aggravanti Tab 2`, `Mitigazioni Tab 2/3`), il verbale include la sezione **`Profilazione Operativa CVSS (Tab 1)`** con tutte e 8 le metriche e la relativa sotto-label operativa scelta (anche quando la lettera CVSS è rimasta invariata ma hai selezionato una descrizione più precisa, come *Internal Routable LAN*), e i dettagli completi di ogni riscontro del tavolo (risposta, postura, effetto e motivazione) insieme al tag `(Attivata da Tab 2)` sulle contromisure auto-attivate.
 
 #### Come leggere le Priorità attuali (`P1`–`P4`)
 - **`P1 - Critical Priority`** (score `9.0 – 10.0`): intervento immediato / hotfix o contenimento perimetrale prioritario.

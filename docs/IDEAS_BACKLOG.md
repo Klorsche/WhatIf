@@ -30,7 +30,8 @@
 
 | ID | Titolo | Priorità | Dipende da | Stato | Sforzo stimato |
 |---|---|---|---|---|---|
-| `IDEA-15` | **Tab 2 Attivo ↔ Tab 3**: auto-attivazione contromisure da Mitiganti, Aggravanti real-time su score/delta & Reset risposte | `P1` | `IDEA-08` | `Pronta` | Medio |
+| `IDEA-15` | **Tab 2 Attivo ↔ Tab 3**: auto-attivazione contromisure da Mitiganti, Aggravanti real-time su score/delta & Reset risposte | `P1` | `IDEA-08` | `Validata` | Medio |
+| `IDEA-16` | **CVSS Fastweb (Label Custom Aziendali)**: mappatura 1:1 su CVSS 3.1, allineamento ServiceNow & link a mitiganti/aggravanti | `P1` | `IDEA-15` | `Inbox` | Medio |
 | `IDEA-13` | **Modello di Priority a 6 Livelli & Risk SLA Matrix (Req. 20 — 2LoD & Legge 90/2024 ACN)** | `P1` | — | `Analisi` | Medio |
 | `IDEA-14` | **Selettore Scenario Operativo** (Segnalazione Esterna/Destrutturata vs Penetration Test Strutturato) | `P1` | `IDEA-13` | `Analisi` | Basso-Medio |
 | `IDEA-01` | **Nuovi Output di Rischio**: Impatto Tecnico, Indice di Probabilità e Priority Raffinata (su 6 livelli) | `P1` | `IDEA-13` | `Analisi` | Medio |
@@ -64,6 +65,19 @@
 - **Criterio di verifica sul campo**:
   - Su `No Method to Change Password`, selezionare in Tab 2 *"MFA Obbligatorio su tutti gli utenti"* → `CTRL-MFA` si accende automaticamente in Tab 3 e lo score scende subito `5.3 → 3.7` (Delta `-1.6`); deselezionando la risposta in Tab 2, `CTRL-MFA` si spegne e lo score torna a `5.3` (`Delta 0.0`).
   - Selezionando un'opzione `Aggravante` in Tab 2 (es. *Sessione in LocalStorage senza HttpOnly* o *IMDSv1 Abilitato*), lo score contestualizzato e il Delta si aggiornano immediatamente verso l'alto riflettendo il rischio reale.
+
+---
+
+### `IDEA-16` — CVSS Fastweb (Tassonomia Custom Aziendale mappata su CVSS 3.1 & ServiceNow)
+- **Origine**: Richiesta Product Owner (25/12/2026) — allineare la declinazione operativa del CVSS alle **label di contesto customizzate Fastweb** realmente usate su ServiceNow da pentester e analisti.
+- **Obiettivo**:
+  1. Sostituire o affiancare in modo 100% data-driven (`backend/data/cvss_submetrics.json`) le sotto-label generiche attuali con i **parametri customizzati Fastweb** per ciascuno degli 8 elementi del vettore CVSS 3.1 (`AV, AC, PR, UI, S, C, I, A`), mantenendo la mappatura rigorosa 1:1 verso i valori standard FIRST CVSS v3.1.
+  2. Garantire l'allineamento diretto con le label/valori esportati da **ServiceNow** (sfruttando il Round-Trip di `IDEA-07` in vista dell'import Excel `IDEA-03`).
+  3. **Collegamento ai fattori mitiganti/aggravanti**: dove tecnicamente pertinente, associare già le label di contesto Fastweb ai fattori mitiganti/aggravanti e/o alle contromisure del tool (riutilizzando il motore data-driven introdotto da `IDEA-15` senza double-counting).
+- **Domande aperte prima dello sviluppo**:
+  - Fornire la tabella ufficiale delle label custom **CVSS Fastweb** (es. da ServiceNow o documento di processo interno) per mapparle fedelmente in `cvss_submetrics.json`.
+  - Confermare se le label Fastweb devono **sostituire** le sotto-label attuali di `matricecorrelazione.md` oppure essere selezionabili come profilo/tassonomia primaria con alias di compatibilità.
+- **Criterio di verifica sul campo**: Inserire/profilare 3 vulnerabilità reali da ServiceNow usando le label Fastweb e verificare che vettore CVSS 3.1, mitiganti/aggravanti collegati e Verbale coincidano esattamente con il linguaggio usato su ServiceNow.
 
 ---
 

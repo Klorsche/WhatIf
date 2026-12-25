@@ -1,17 +1,22 @@
 import html
 import json
+import logging
 import re
 from pathlib import Path
 from cvss import CVSS3
 
+logger = logging.getLogger(__name__)
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 COUNTERMEASURES_FILE = DATA_DIR / "countermeasures.json"
+TECH_QUESTIONS_FILE = DATA_DIR / "technical_triage_questions.json"
 
 ENVIRONMENTAL_PREFIXES = (
     "MAV:", "MAC:", "MPR:", "MUI:", "MS:", "MC:", "MI:", "MA:",
     "CR:", "IR:", "AR:",
 )
+TEMPORAL_PREFIXES = ("E:", "RL:", "RC:")
 
 MODIFIED_TO_BASE = {
     "MAV": "AV",
@@ -24,8 +29,20 @@ MODIFIED_TO_BASE = {
     "MA": "A",
 }
 
-# Ordered from highest risk (0) to strongest mitigation (max).
-# A preventive countermeasure may only move a metric to a strictly higher rank.
+CANONICAL_ENV_METRIC_ORDER = (
+    "CR", "IR", "AR",
+    "MAV", "MAC", "MPR", "MUI", "MS", "MC", "MI", "MA",
+)
+
+ENV_TO_RANK_KEY = {
+    **MODIFIED_TO_BASE,
+    "CR": "CR",
+    "IR": "IR",
+    "AR": "AR",
+}
+
+# Ordered from highest risk / severity (0) to strongest mitigation / lowest requirement (max).
+# Aggravating factors move a metric to a strictly lower rank; mitigations move it to a strictly higher rank.
 METRIC_MITIGATION_RANK = {
     "AV": {"N": 0, "A": 1, "L": 2, "P": 3},
     "AC": {"L": 0, "H": 1},
@@ -35,6 +52,9 @@ METRIC_MITIGATION_RANK = {
     "C": {"H": 0, "L": 1, "N": 2},
     "I": {"H": 0, "L": 1, "N": 2},
     "A": {"H": 0, "L": 1, "N": 2},
+    "CR": {"H": 0, "M": 1, "L": 2},
+    "IR": {"H": 0, "M": 1, "L": 2},
+    "AR": {"H": 0, "M": 1, "L": 2},
 }
 
 REQUIRED_BASE_METRICS = ("AV", "AC", "PR", "UI", "S", "C", "I", "A")
@@ -80,18 +100,22 @@ _CANONICAL_PUNCT_TABLE = str.maketrans({
     "\u2212": "-",
 })
 
-_CM_CACHE = {"path": None, "mtime": None, "data": {}}
+_CM_CACHE = {"path": None, "mtime_ns": None, "data": {}}
+_TQ_CACHE = {"path": None, "mtime_ns": None, "data": {}}
+_TQ_FAMILIES_CACHE = {"path": None, "mtime_ns": None, "data": frozenset()}
 
 
 def load_countermeasures_map(cm_file=None):
-    """Load countermeasures indexed by ID from JSON, cached by file mtime."""
+    """Load countermeasures indexed by ID from JSON, cached atomically by file mtime_ns."""
+    global _CM_CACHE
     path = Path(cm_file) if cm_file else COUNTERMEASURES_FILE
     if not path.exists():
         return {}
 
-    mtime = path.stat().st_mtime
-    if _CM_CACHE["path"] == path and _CM_CACHE["mtime"] == mtime:
-        return _CM_CACHE["data"]
+    mtime_ns = path.stat().st_mtime_ns
+    cached = _CM_CACHE
+    if cached["path"] == path and cached["mtime_ns"] == mtime_ns:
+        return cached["data"]
 
     with path.open("r", encoding="utf-8") as f:
         payload = json.load(f)
@@ -101,10 +125,82 @@ def load_countermeasures_map(cm_file=None):
         for cm in payload.get("countermeasures", [])
         if isinstance(cm, dict) and cm.get("id")
     }
-    _CM_CACHE["path"] = path
-    _CM_CACHE["mtime"] = mtime
-    _CM_CACHE["data"] = cm_map
+    _CM_CACHE = {"path": path, "mtime_ns": mtime_ns, "data": cm_map}
     return cm_map
+
+
+def _refresh_triage_questions_caches(path, mtime_ns):
+    global _TQ_CACHE, _TQ_FAMILIES_CACHE
+    with path.open("r", encoding="utf-8") as f:
+        payload = json.load(f)
+
+    tq_map = {}
+    valid_families = set()
+    idx = 0
+    families = payload.get("families")
+    if isinstance(families, dict):
+        for fam_key, fam in families.items():
+            if not isinstance(fam_key, str) or not fam_key or not isinstance(fam, dict):
+                continue
+            valid_families.add(fam_key)
+            questions = fam.get("questions")
+            if not isinstance(questions, list):
+                continue
+            for q in questions:
+                if not isinstance(q, dict):
+                    continue
+                q_id = q.get("id")
+                if not isinstance(q_id, str) or not q_id:
+                    continue
+                options_by_label = {}
+                for opt in q.get("options") or []:
+                    if isinstance(opt, dict) and isinstance(opt.get("label"), str):
+                        opt_label = opt["label"].strip()
+                        if opt_label:
+                            options_by_label[opt_label] = opt
+                tq_map[q_id] = {
+                    "id": q_id,
+                    "family": fam_key,
+                    "title": q.get("title", q_id),
+                    "order": idx,
+                    "options_by_label": options_by_label,
+                }
+                idx += 1
+
+    frozen_families = frozenset(valid_families)
+    _TQ_CACHE = {"path": path, "mtime_ns": mtime_ns, "data": tq_map}
+    _TQ_FAMILIES_CACHE = {"path": path, "mtime_ns": mtime_ns, "data": frozen_families}
+    return tq_map, frozen_families
+
+
+def load_triage_questions_map(tq_file=None):
+    """Load technical triage questions indexed by question ID from JSON, cached atomically by mtime_ns."""
+    path = Path(tq_file) if tq_file else TECH_QUESTIONS_FILE
+    if not path.exists():
+        return {}
+
+    mtime_ns = path.stat().st_mtime_ns
+    cached = _TQ_CACHE
+    if cached["path"] == path and cached["mtime_ns"] == mtime_ns:
+        return cached["data"]
+
+    tq_map, _ = _refresh_triage_questions_caches(path, mtime_ns)
+    return tq_map
+
+
+def load_triage_families(tq_file=None):
+    """Load valid triage family keys from technical_triage_questions.json, cached atomically by mtime_ns."""
+    path = Path(tq_file) if tq_file else TECH_QUESTIONS_FILE
+    if not path.exists():
+        return frozenset()
+
+    mtime_ns = path.stat().st_mtime_ns
+    cached = _TQ_FAMILIES_CACHE
+    if cached["path"] == path and cached["mtime_ns"] == mtime_ns:
+        return cached["data"]
+
+    _, frozen_families = _refresh_triage_questions_caches(path, mtime_ns)
+    return frozen_families
 
 
 def parse_vector_to_dict(vector_str):
@@ -127,7 +223,8 @@ def is_valid_cvss3_vector(vector_str):
     try:
         CVSS3(vector_str)
         return True
-    except Exception:
+    except Exception as exc:
+        logger.warning("Invalid CVSS3 vector rejected (%r): %s", vector_str, exc)
         return False
 
 
@@ -451,61 +548,76 @@ def _round_delta(val):
     return rounded
 
 
-def _metric_rank(base_metric, value):
-    return METRIC_MITIGATION_RANK.get(base_metric, {}).get(value)
+def _metric_rank(rank_key, value):
+    return METRIC_MITIGATION_RANK.get(rank_key, {}).get(value)
 
 
-def _is_strictly_stronger(base_metric, candidate_val, current_val):
-    cand_rank = _metric_rank(base_metric, candidate_val)
-    curr_rank = _metric_rank(base_metric, current_val)
+def _is_strictly_stronger(rank_key, candidate_val, current_val):
+    cand_rank = _metric_rank(rank_key, candidate_val)
+    curr_rank = _metric_rank(rank_key, current_val)
     if cand_rank is None or curr_rank is None:
         return False
     return cand_rank > curr_rank
 
 
-def merge_countermeasure_modifiers(active_countermeasures, base_metrics, countermeasures_map):
-    """
-    Data-driven, order-independent merge of countermeasure CVSS modifiers.
+def _is_strictly_more_severe(rank_key, candidate_val, current_val):
+    cand_rank = _metric_rank(rank_key, candidate_val)
+    curr_rank = _metric_rank(rank_key, current_val)
+    if cand_rank is None or curr_rank is None:
+        return False
+    return cand_rank < curr_rank
 
-    Rules:
-    - Detective controls (or controls without modified_metrics) never alter CVSS.
-    - Preventive modifiers are applied ONLY if strictly stronger than the base
-      metric value (never worsen a metric, e.g. never set MA=L when A=N).
-    - When multiple countermeasures target the same metric, the strongest
-      mitigation always wins regardless of selection order.
-    """
-    seen = set()
-    unique_ids = []
-    for cm_id in active_countermeasures or []:
-        if cm_id and cm_id not in seen:
-            seen.add(cm_id)
-            unique_ids.append(cm_id)
 
-    # Pass 1: compute the strongest (order-independent) modified metrics across all active CMs.
-    final_modified = {}
-    resolved_cms = []
-    for cm_id in unique_ids:
-        cm = countermeasures_map.get(cm_id)
-        if not cm:
+def _resolve_triage_answers(technical_answers, tq_map):
+    """
+    Server-side anti-tampering resolution of technical_answers.
+    Only question IDs and option labels are read from client input; posture,
+    linked countermeasures, and CVSS modifiers are always resolved from tq_map.
+    """
+    if not isinstance(technical_answers, dict) or not tq_map:
+        return []
+
+    resolved = []
+    for q_id, raw_ans in technical_answers.items():
+        if not isinstance(q_id, str):
             continue
-        resolved_cms.append(cm)
-
-        if cm.get("type") == "Detective":
+        q_meta = tq_map.get(q_id)
+        if not q_meta:
             continue
 
-        declared_mods = (cm.get("cvss_impact") or {}).get("modified_metrics") or {}
-        for mod_key, target_val in declared_mods.items():
-            base_key = MODIFIED_TO_BASE.get(mod_key)
-            if not base_key:
-                continue
-            base_val = base_metrics.get(base_key)
-            current_val = final_modified.get(mod_key, base_val)
-            if current_val is None:
-                continue
-            if _is_strictly_stronger(base_key, target_val, current_val):
-                final_modified[mod_key] = target_val
+        if isinstance(raw_ans, dict):
+            label = raw_ans.get("label")
+        elif isinstance(raw_ans, str):
+            label = raw_ans
+        else:
+            label = None
 
-    # Pass 2: produce transparent justifications for each active countermeasure.
+        if not isinstance(label, str):
+            continue
+        cleaned_label = label.strip()
+        if not cleaned_label:
+            continue
+
+        opt_meta = q_meta.get("options_by_label", {}).get(cleaned_label)
+        if isinstance(opt_meta, dict):
+            norm_q = {
+                "id": q_meta.get("id") or q_id,
+                "family": q_meta.get("family"),
+                "title": q_meta.get("title") or q_id,
+                "order": q_meta.get("order", 0),
+            }
+            norm_opt = {
+                **opt_meta,
+                "label": opt_meta.get("label") or cleaned_label,
+            }
+            resolved.append((norm_q, norm_opt))
+
+    resolved.sort(key=lambda pair: (pair[0].get("order", 0), pair[0]["id"]))
+    return resolved
+
+
+def _build_applied_mitigations(resolved_cms, phase1_state, phase2_state):
+    """Produce transparent justifications for each active countermeasure evaluated against phase1_state."""
     applied_mitigations = []
     for cm in resolved_cms:
         cm_id = cm["id"]
@@ -514,7 +626,7 @@ def merge_countermeasure_modifiers(active_countermeasures, base_metrics, counter
         declared_mods = cvss_impact.get("modified_metrics") or {}
         justification = cvss_impact.get("justification") or cm.get("description", "")
 
-        if cm_type == "Detective" or not declared_mods:
+        if cm_type == "Detective" or not isinstance(declared_mods, dict) or not declared_mods:
             effect = "Controllo Detective (0.0 variazione CVSS)"
         else:
             effective_changes = []
@@ -522,23 +634,24 @@ def merge_countermeasure_modifiers(active_countermeasures, base_metrics, counter
             no_op_changes = []
 
             for mod_key, target_val in declared_mods.items():
-                base_key = MODIFIED_TO_BASE.get(mod_key)
-                if not base_key:
+                rank_key = ENV_TO_RANK_KEY.get(mod_key)
+                if not rank_key:
                     continue
-                base_val = base_metrics.get(base_key)
-                if base_val is None:
+                ref_val = phase1_state.get(mod_key)
+                if ref_val is None:
                     continue
 
-                if _is_strictly_stronger(base_key, target_val, base_val):
-                    winning_val = final_modified.get(mod_key, target_val)
+                if _is_strictly_stronger(rank_key, target_val, ref_val):
+                    winning_val = phase2_state.get(mod_key, target_val)
                     if winning_val == target_val:
-                        effective_changes.append(f"{mod_key}: {base_val} → {target_val}")
+                        effective_changes.append(f"{mod_key}: {ref_val} → {target_val}")
                     else:
                         superseded_changes.append(
                             f"{mod_key}: {target_val} (coperto da mitigazione più forte {winning_val})"
                         )
                 else:
-                    no_op_changes.append(f"{mod_key} invariato ({base_key}={base_val})")
+                    label_key = MODIFIED_TO_BASE.get(mod_key, mod_key)
+                    no_op_changes.append(f"{mod_key} invariato ({label_key}={ref_val})")
 
             if effective_changes:
                 effect = ", ".join(effective_changes)
@@ -554,8 +667,123 @@ def merge_countermeasure_modifiers(active_countermeasures, base_metrics, counter
             "effect": effect,
             "justification": justification,
         })
+    return applied_mitigations
 
-    return final_modified, applied_mitigations
+
+def _build_applied_triage_factors(
+    resolved_triage,
+    baseline_fn,
+    aggravated_metrics,
+    phase1_state,
+    phase2_state,
+    active_cm_ids,
+):
+    """Produce deterministic effect & justification descriptors for all resolved Tab 2 answers."""
+    applied_factors = []
+    for q_meta, opt_meta in resolved_triage:
+        posture = opt_meta.get("posture", "Neutro")
+        linked_cms = [
+            cid
+            for cid in (opt_meta.get("linked_countermeasures") or [])
+            if isinstance(cid, str) and cid
+        ]
+        tci = opt_meta.get("triage_cvss_impact") or {}
+        declared_mods = tci.get("modified_metrics") if isinstance(tci.get("modified_metrics"), dict) else {}
+        justification = tci.get("justification") or opt_meta.get("details", "")
+
+        if posture == "Neutro":
+            effect = "Postura neutra (0.0 variazione CVSS)"
+        elif posture == "Aggravante":
+            if not declared_mods:
+                effect = "Aggravante operativo / MTTD (0.0 variazione CVSS)"
+            else:
+                effective_changes = []
+                superseded_changes = []
+                already_reflected = []
+                for mod_key, target_val in declared_mods.items():
+                    rank_key = ENV_TO_RANK_KEY.get(mod_key)
+                    base_val = baseline_fn(mod_key)
+                    if not rank_key or base_val is None:
+                        continue
+                    if _is_strictly_more_severe(rank_key, target_val, base_val):
+                        winning_agg = aggravated_metrics.get(mod_key, target_val)
+                        if winning_agg == target_val:
+                            effective_changes.append(f"{mod_key}: {base_val} → {target_val}")
+                        else:
+                            superseded_changes.append(
+                                f"{mod_key}: {target_val} (coperto da aggravante più severo {winning_agg})"
+                            )
+                    else:
+                        label_key = MODIFIED_TO_BASE.get(mod_key, mod_key)
+                        already_reflected.append(f"{label_key}={base_val}")
+
+                if effective_changes:
+                    effect = ", ".join(effective_changes)
+                elif superseded_changes:
+                    effect = ", ".join(superseded_changes)
+                elif already_reflected:
+                    effect = f"Già riflesso nel vettore base ({', '.join(already_reflected)})"
+                else:
+                    effect = "Già riflesso nel vettore base (0.0 variazione CVSS)"
+        else:
+            # posture == "Mitigante"
+            if linked_cms:
+                active_linked = [cid for cid in linked_cms if cid in active_cm_ids]
+                inactive_linked = [cid for cid in linked_cms if cid not in active_cm_ids]
+                if active_linked and not inactive_linked:
+                    effect = f"Controllo collegato attivo ({', '.join(active_linked)})"
+                elif not active_linked:
+                    effect = (
+                        f"Controllo collegato non attivo ({', '.join(inactive_linked)} disattivato: "
+                        f"0.0 variazione CVSS)"
+                    )
+                else:
+                    effect = (
+                        f"Controllo collegato attivo ({', '.join(active_linked)}); "
+                        f"non attivo ({', '.join(inactive_linked)})"
+                    )
+            elif not declared_mods:
+                effect = "Mitigante operativo (0.0 variazione CVSS)"
+            else:
+                effective_changes = []
+                superseded_changes = []
+                no_op_changes = []
+                for mod_key, target_val in declared_mods.items():
+                    rank_key = ENV_TO_RANK_KEY.get(mod_key)
+                    ref_val = phase1_state.get(mod_key)
+                    if not rank_key or ref_val is None:
+                        continue
+                    if _is_strictly_stronger(rank_key, target_val, ref_val):
+                        winning_val = phase2_state.get(mod_key, target_val)
+                        if winning_val == target_val:
+                            effective_changes.append(f"{mod_key}: {ref_val} → {target_val}")
+                        else:
+                            superseded_changes.append(
+                                f"{mod_key}: {target_val} (coperto da mitigazione più forte {winning_val})"
+                            )
+                    else:
+                        label_key = MODIFIED_TO_BASE.get(mod_key, mod_key)
+                        no_op_changes.append(f"{label_key}={ref_val}")
+
+                if effective_changes:
+                    effect = ", ".join(effective_changes)
+                elif superseded_changes:
+                    effect = ", ".join(superseded_changes)
+                elif no_op_changes:
+                    effect = f"Nessuna ulteriore riduzione CVSS ({', '.join(no_op_changes)})"
+                else:
+                    effect = "Nessuna ulteriore riduzione CVSS su questo vettore"
+
+        applied_factors.append({
+            "question_id": q_meta["id"],
+            "question_title": q_meta["title"],
+            "answer_label": opt_meta["label"],
+            "posture": posture,
+            "effect": effect,
+            "justification": justification,
+            "linked_countermeasures": linked_cms,
+        })
+    return applied_factors
 
 
 def calculate_real_risk(
@@ -564,6 +792,8 @@ def calculate_real_risk(
     technical_answers=None,
     countermeasures_map=None,
     catalog_vector_str=None,
+    triage_questions_map=None,
+    triage_family=None,
 ):
     if not is_valid_cvss3_vector(original_vector_str):
         return {"error": f"Invalid CVSS Vector: {original_vector_str}"}
@@ -592,32 +822,174 @@ def calculate_real_risk(
     is_profile_modified = len(base_metric_changes) > 0
 
     cm_map = countermeasures_map if countermeasures_map is not None else load_countermeasures_map()
-    modified_metrics, applied_mitigations = merge_countermeasure_modifiers(
-        active_countermeasures, base_metrics, cm_map
-    )
+    tq_map = triage_questions_map if triage_questions_map is not None else load_triage_questions_map()
+
+    resolved_triage = _resolve_triage_answers(technical_answers, tq_map)
+
+    non_generic_families = {
+        q_meta["family"]
+        for q_meta, _ in resolved_triage
+        if q_meta.get("family") and q_meta["family"] != "generic"
+    }
+    if len(non_generic_families) > 1:
+        return {
+            "error": "technical_answers cannot mix questions from multiple vulnerability families"
+        }
+
+    if triage_family is not None:
+        if not isinstance(triage_family, str):
+            return {"error": "Invalid triage_family"}
+        if triage_family:
+            for q_meta, _ in resolved_triage:
+                if q_meta.get("family") not in (triage_family, "generic"):
+                    return {
+                        "error": f"Question '{q_meta['id']}' does not belong to triage_family '{triage_family}'"
+                    }
+
+    seen_cm_ids = set()
+    unique_cm_ids = []
+    for cm_id in active_countermeasures or []:
+        if isinstance(cm_id, str) and cm_id and cm_id not in seen_cm_ids:
+            seen_cm_ids.add(cm_id)
+            unique_cm_ids.append(cm_id)
+    resolved_cms = [cm_map[cm_id] for cm_id in unique_cm_ids if cm_id in cm_map]
+    active_resolved_cm_ids = {cm["id"] for cm in resolved_cms}
+
+    def _baseline_val(env_key):
+        if env_key in ("CR", "IR", "AR"):
+            return "M"
+        base_key = MODIFIED_TO_BASE.get(env_key)
+        return base_metrics.get(base_key) if base_key else None
 
     parts = original_vector_str.split("/")
-    clean_parts = [p for p in parts if not p.startswith(ENVIRONMENTAL_PREFIXES)]
+    clean_parts = [
+        p for p in parts if not p.startswith(ENVIRONMENTAL_PREFIXES + TEMPORAL_PREFIXES)
+    ]
 
-    # Append modified metrics in canonical CVSS order for deterministic vector strings.
-    for mod_key in ("MAV", "MAC", "MPR", "MUI", "MS", "MC", "MI", "MA"):
-        if mod_key in modified_metrics:
-            clean_parts.append(f"{mod_key}:{modified_metrics[mod_key]}")
+    # PHASE 1: Aggravating factors from Tab 2 (commutative minimum-rank merge over Tab 1 baseline).
+    aggravated_metrics = {}
+    for _, opt_meta in resolved_triage:
+        if opt_meta.get("posture") != "Aggravante":
+            continue
+        tci = opt_meta.get("triage_cvss_impact") or {}
+        declared_mods = tci.get("modified_metrics") or {}
+        if not isinstance(declared_mods, dict):
+            continue
+        for mod_key, target_val in declared_mods.items():
+            rank_key = ENV_TO_RANK_KEY.get(mod_key)
+            if not rank_key:
+                continue
+            curr_val = aggravated_metrics.get(mod_key, _baseline_val(mod_key))
+            if curr_val is None:
+                continue
+            if _is_strictly_more_severe(rank_key, target_val, curr_val):
+                aggravated_metrics[mod_key] = target_val
 
-    modified_vector_str = "/".join(clean_parts)
+    aggravated_parts = list(clean_parts)
+    for env_key in CANONICAL_ENV_METRIC_ORDER:
+        if env_key in aggravated_metrics:
+            aggravated_parts.append(f"{env_key}:{aggravated_metrics[env_key]}")
+    aggravated_vector = "/".join(aggravated_parts)
 
-    try:
-        new_cvss_obj = CVSS3(modified_vector_str)
-        calc_environmental = float(new_cvss_obj.environmental_score)
-    except Exception:
+    if not aggravated_metrics:
+        calc_aggravated = original_score
+    else:
+        try:
+            calc_aggravated = float(CVSS3(aggravated_vector).environmental_score)
+        except Exception as exc:
+            logger.warning(
+                "Failed to compute environmental_score for aggravated_vector %r: %s",
+                aggravated_vector,
+                exc,
+            )
+            calc_aggravated = original_score
+
+    aggravated_score = max(original_score, calc_aggravated)
+    aggravated_severity_rating = score_to_severity(aggravated_score)
+    is_triage_aggravated = len(aggravated_metrics) > 0
+    triage_aggravation_delta = _round_delta(aggravated_score - original_score)
+
+    # PHASE 2: Direct Mitigante answers (Tab 2) + Preventive countermeasures (Tab 3) over phase1_state.
+    phase1_state = {
+        env_key: aggravated_metrics.get(env_key, _baseline_val(env_key))
+        for env_key in CANONICAL_ENV_METRIC_ORDER
+    }
+    phase2_state = dict(phase1_state)
+
+    for _, opt_meta in resolved_triage:
+        if opt_meta.get("posture") != "Mitigante":
+            continue
+        tci = opt_meta.get("triage_cvss_impact") or {}
+        declared_mods = tci.get("modified_metrics") or {}
+        if not isinstance(declared_mods, dict):
+            continue
+        for mod_key, target_val in declared_mods.items():
+            rank_key = ENV_TO_RANK_KEY.get(mod_key)
+            if not rank_key:
+                continue
+            curr_val = phase2_state.get(mod_key)
+            if curr_val is None:
+                continue
+            if _is_strictly_stronger(rank_key, target_val, curr_val):
+                phase2_state[mod_key] = target_val
+
+    for cm in resolved_cms:
+        if cm.get("type") == "Detective":
+            continue
+        declared_mods = (cm.get("cvss_impact") or {}).get("modified_metrics") or {}
+        if not isinstance(declared_mods, dict):
+            continue
+        for mod_key, target_val in declared_mods.items():
+            rank_key = ENV_TO_RANK_KEY.get(mod_key)
+            if not rank_key:
+                continue
+            curr_val = phase2_state.get(mod_key)
+            if curr_val is None:
+                continue
+            if _is_strictly_stronger(rank_key, target_val, curr_val):
+                phase2_state[mod_key] = target_val
+
+    final_modified_metrics = {
+        env_key: phase2_state[env_key]
+        for env_key in CANONICAL_ENV_METRIC_ORDER
+        if phase2_state.get(env_key) is not None and phase2_state[env_key] != _baseline_val(env_key)
+    }
+
+    modified_parts = list(clean_parts)
+    for env_key in CANONICAL_ENV_METRIC_ORDER:
+        if env_key in final_modified_metrics:
+            modified_parts.append(f"{env_key}:{final_modified_metrics[env_key]}")
+    modified_vector_str = "/".join(modified_parts)
+
+    if not final_modified_metrics:
         calc_environmental = original_score
+    else:
+        try:
+            calc_environmental = float(CVSS3(modified_vector_str).environmental_score)
+        except Exception as exc:
+            logger.warning(
+                "Failed to compute environmental_score for modified_vector %r: %s",
+                modified_vector_str,
+                exc,
+            )
+            calc_environmental = aggravated_score
 
-    # Golden rule: a defensive countermeasure can never increase the risk score.
-    real_risk_score = min(original_score, calc_environmental)
+    # Golden rule: defensive mitigations in Phase 2 can never increase the Phase 1 aggravated risk score.
+    real_risk_score = min(aggravated_score, calc_environmental)
     severity_rating = score_to_severity(real_risk_score)
-    has_preventive_reduction = real_risk_score < original_score
+    has_preventive_reduction = real_risk_score < aggravated_score
 
-    if original_score == 0.0:
+    applied_mitigations = _build_applied_mitigations(resolved_cms, phase1_state, phase2_state)
+    applied_triage_factors = _build_applied_triage_factors(
+        resolved_triage,
+        _baseline_val,
+        aggravated_metrics,
+        phase1_state,
+        phase2_state,
+        active_resolved_cm_ids,
+    )
+
+    if aggravated_score == 0.0:
         action_priority = "P4 - Informational / None"
         action_guidance = (
             "Finding informativo con CVSS Base 0.0: nessuna remediation urgente richiesta; "
@@ -678,12 +1050,17 @@ def calculate_real_risk(
         )
 
     profile_delta = _round_delta(original_score - catalog_score)
-    countermeasure_delta = _round_delta(real_risk_score - original_score)
+    countermeasure_delta = _round_delta(real_risk_score - aggravated_score)
     total_delta = _round_delta(real_risk_score - catalog_score)
 
     return {
         "original_score": original_score,
         "original_severity_rating": original_severity_rating,
+        "aggravated_score": aggravated_score,
+        "aggravated_severity_rating": aggravated_severity_rating,
+        "aggravated_vector": aggravated_vector,
+        "is_triage_aggravated": is_triage_aggravated,
+        "triage_aggravation_delta": triage_aggravation_delta,
         "real_risk_score": real_risk_score,
         "contextualized_severity_score": real_risk_score,
         "severity_rating": severity_rating,
@@ -698,6 +1075,7 @@ def calculate_real_risk(
         "countermeasure_delta": countermeasure_delta,
         "total_delta": total_delta,
         "applied_mitigations": applied_mitigations,
+        "applied_triage_factors": applied_triage_factors,
         "action_priority": action_priority,
         "action_guidance": action_guidance,
         "technical_answers": technical_answers,
