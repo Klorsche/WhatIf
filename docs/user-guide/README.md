@@ -10,7 +10,7 @@
 | Documento | A cosa ti serve |
 |---|---|
 | **[Guida Operativa per Security PM](./GUIDA_SECURITY_PM.md)** | Spiegazione passo-passo dei 4 Tab, come leggere punteggi e colori, differenza tra contromisure *Preventive* e *Detective*, **2 esempi pratici completi** (Web e Cloud) e glossario semplice. |
-| **[Registro Funzionale delle Novità](./CHANGELOG_FUNZIONALE.md)** | Elenco chiaro di tutto ciò che è stato già costruito e validato nel tool (Baseline, Fondamenta, `IDEA-07`, `IDEA-08` e `IDEA-15`), con indicazioni su come provarlo subito. |
+| **[Registro Funzionale delle Novità](./CHANGELOG_FUNZIONALE.md)** | Elenco chiaro di tutto ciò che è stato già costruito e validato nel tool (Baseline, Fondamenta, `IDEA-07`, `IDEA-08`, `IDEA-15` e `IDEA-16`), con indicazioni su come provarlo subito. |
 
 ---
 
@@ -36,6 +36,8 @@ Prima di avviare la riunione di condivisione con Pentester, Ingegneria o Svilupp
 | **Ho una vulnerabilità con punteggio `0.0`** (finding informativo / best practice) | **Tab `4. Sintesi & Verbale`** | Il tool non la tratta come un errore: assegna la priorità **`P4 - Informational / None`** e mostra nella **`Guida Operativa Ingegneria`** un'indicazione onesta (*nessuna remediation urgente richiesta; valutare miglioramenti di hardening a backlog*). |
 | **Voglio attivare una contromisura che NON compare tra quelle suggerite** | **Tab `3. Contromisure Pertinenti`** | Clicca il pulsante **`Mostra tutte (16)`** in alto a destra nel Tab 3 per aprire il catalogo completo e attiva lo switch della difesa confermata. Il tool la evidenzierà con il badge ambra **`Aggiunta manualmente`** così resterà chiara la scelta fatta dal tavolo. |
 | **Voglio capire perché un controllo SIEM o EDR non abbassa il punteggio numerico** | **Tab `3. Contromisure Pertinenti`** | È un comportamento voluto: i controlli **`Detective`** (SIEM, EDR) migliorano la rapidità di scoperta dell'attacco (**MTTD**), ma non impediscono lo sfruttamento iniziale. Per questo non abbassano artificialmente il punteggio CVSS, pur comparendo nel verbale finale. |
+| **Non c'è il pentester al tavolo (es. Responsible Disclosure / Bug Bounty) e devo capire se la label letta su ServiceNow è corretta** | **Tab `1. Profilazione & CVSS`** | Sotto ogni metrica scegli la label ufficiale CVSS Fastweb e apri il cassetto **`Esempi operativi di riferimento`** (sola consultazione) per confrontare la valorizzazione di ServiceNow con casi concreti. Presta attenzione anche agli eventuali avvisi `⚠️` sotto le label più delicate (es. `DataCenter`, `VPN`, `Office`). |
+| **Vedo badge azzurri o ambra in `2. Domande Triage Ingegneria` e `3. Contromisure Pertinenti`** | **Tab `2. Domande Triage Ingegneria`** e **`3. Contromisure Pertinenti`** | Sono **spunti informativi non bloccanti** collegati alle label scelte in **`1. Profilazione & CVSS`**: **azzurro** = verifica consigliata con Ingegneria; **ambra** = mitigazione o aggravante già considerata in **`1. Profilazione & CVSS`** (così non la conti due volte). |
 | **Devo chiudere la riunione e incollare il verbale su Jira / Confluence / ticket** | **Barra in alto** o **Tab `4. Sintesi & Verbale`** | Clicca **`Copia Verbale`** (nella barra in alto) oppure **`Copia Verbale per Ingegneria`** (nel Tab 4). Il riassunto strutturato viene copiato negli appunti pronto da incollare. Quando appare **`Copiato!`**, è pronto. |
 
 ---
@@ -60,5 +62,13 @@ Sì. I 4 Tab non bloccano la navigazione: puoi tornare in qualsiasi momento al T
 **5. Se chiudo o ricarico la pagina del browser perdo il lavoro fatto?**
 Sì, nella versione attuale lo strumento non salva ancora uno storico delle valutazioni: prima di ricaricare la pagina, passare a una nuova vulnerabilità o chiudere la scheda, clicca sempre **`Copia Verbale`** e incolla il risultato nel tuo ticket Jira, su Confluence o nelle note di riunione.
 
-**6. Cosa sono le funzionalità future di cui sento parlare (Priority a 6 livelli, SLA ACN, Import Excel ServiceNow)?**
+**6. Cosa sono le label CVSS Fastweb e a cosa serve il cassetto `Esempi operativi di riferimento`?**
+In **`1. Profilazione & CVSS`** trovi le **42 label ufficiali CVSS Fastweb** usate su ServiceNow (es. `Internet`, `Office`, `DataCenter`, `VPN`, `Subnet`, `Minimal –Guest`, `Social Engineering`, `Special PII`, `Significant/Dirupted`), ciascuna mappata 1:1 al relativo punteggio standard CVSS v3.1. Sotto ogni metrica puoi aprire il cassetto espandibile **`Esempi operativi di riferimento`**: è di **sola lettura** (non altera mai il calcolo) e serve soprattutto nei **triage senza pentester al tavolo** (es. *Responsible Disclosure / Bug Bounty*) per capire se la label arrivata da ServiceNow descrive davvero il caso reale o va ricalibrata.
+
+**7. Cosa significano i badge azzurro e ambra che compaiono in `2. Domande Triage Ingegneria` e `3. Contromisure Pertinenti`?**
+Sono **avvisi guida generati dalle label scelte in `1. Profilazione & CVSS`**, sempre informativi e mai bloccanti (non attivano né spengono controlli di nascosto):
+- **Badge azzurro (`Verifica consigliata da 1. Profilazione & CVSS`)**: evidenzia subito quali domande o difese conviene approfondire con Ingegneria.
+- **Badge ambra (`Mitigazione o aggravante già considerata in 1. Profilazione & CVSS`)**: segnala che un fattore è già espresso nel punteggio Base Fastweb per evitare di conteggiarlo due volte. Se al tavolo emerge una protezione aggiuntiva reale, resti comunque libero di registrarla.
+
+**8. Cosa sono le funzionalità future di cui sento parlare (Priority a 6 livelli, SLA ACN, Import Excel ServiceNow)?**
 Sono evoluzioni pianificate nella roadmap del progetto, **non ancora attive** nell'interfaccia attuale. Questa documentazione descrive esclusivamente ciò che puoi usare già oggi.

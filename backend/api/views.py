@@ -4,16 +4,17 @@ from rest_framework.response import Response
 
 from .engine import (
     DATA_DIR,
+    SUBMETRICS_FILE,
     TECH_QUESTIONS_FILE,
     calculate_real_risk,
     clean_vulnerability_record,
     is_valid_cvss3_vector,
+    load_cvss_submetrics,
     load_triage_families,
 )
 
 VULN_FILE = DATA_DIR / "sn_vul_app_vul_entry_cleaned.json"
 CM_FILE = DATA_DIR / "countermeasures.json"
-SUBMETRICS_FILE = DATA_DIR / "cvss_submetrics.json"
 QUESTIONS_FILE = DATA_DIR / "context_questions.json"
 
 
@@ -28,7 +29,7 @@ def _load_json(path, default):
 def get_data(request):
     raw_vulns = _load_json(VULN_FILE, {}).get("records", [])
     cms = _load_json(CM_FILE, {}).get("countermeasures", [])
-    submetrics = _load_json(SUBMETRICS_FILE, {})
+    submetrics = load_cvss_submetrics()
     questions = _load_json(QUESTIONS_FILE, {})
     tech_questions = _load_json(TECH_QUESTIONS_FILE, {})
 
@@ -50,7 +51,7 @@ def get_data(request):
 @api_view(["GET"])
 def get_submetrics(request):
     if SUBMETRICS_FILE.exists():
-        return Response(_load_json(SUBMETRICS_FILE, {}))
+        return Response(load_cvss_submetrics())
     return Response({"error": "cvss_submetrics.json not found"}, status=404)
 
 

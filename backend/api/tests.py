@@ -14,14 +14,21 @@ from api.engine import (
     ENV_TO_RANK_KEY,
     METRIC_MITIGATION_RANK,
     MODIFIED_TO_BASE,
+    REQUIRED_BASE_METRICS,
+    SUBMETRICS_FILE,
     calculate_real_risk,
     canonicalize_lookup_key,
     clean_vulnerability_record,
+    get_default_fastweb_submetric,
     get_servicenow_roundtrip_keys,
     is_valid_cvss3_vector,
     load_countermeasures_map,
+    load_cvss_submetrics,
     normalize_cwe_id,
+    normalize_fastweb_submetric_key,
     repair_mojibake,
+    resolve_fastweb_cvss_profile,
+    resolve_fastweb_submetric,
     resolve_vulnerability_record,
     score_to_severity,
 )
@@ -533,6 +540,295 @@ class DataIntegrityTests(SimpleTestCase):
         self.assertEqual(total_questions, 15)
         self.assertEqual(total_options, 40)
 
+    def test_fastweb_cvss_submetrics_idea16_schema_isolation_and_hygiene(self):
+        """TC-DATA-09: Validate IDEA-16 cvss_submetrics.json counts, isolation, exact ServiceNow labels, referential integrity, and lexical hygiene."""
+        raw_text = SUBMETRICS_FILE.read_text(encoding="utf-8")
+        sm_data = json.loads(raw_text)
+
+        with (DATA_DIR / "technical_triage_questions.json").open("r", encoding="utf-8") as f:
+            tq_data = json.load(f)
+        with (DATA_DIR / "countermeasures.json").open("r", encoding="utf-8") as f:
+            cm_list = json.load(f).get("countermeasures", [])
+
+        cm_by_id = {cm["id"]: cm for cm in cm_list}
+        cm_ids = set(cm_by_id.keys())
+        questions_options_map = {}
+        for fam in tq_data.get("families", {}).values():
+            for q in fam.get("questions", []):
+                questions_options_map[q["id"]] = {opt["label"]: opt for opt in q.get("options", [])}
+
+        metadata = sm_data.get("metadata", {})
+        self.assertEqual(metadata.get("total_fastweb_submetrics"), 42)
+        self.assertEqual(metadata.get("total_reference_examples"), 39)
+        self.assertEqual(
+            metadata.get("overlap_warning_label"),
+            "Mitigazione o aggravante già considerata in 1. Profilazione & CVSS",
+        )
+        self.assertTrue(metadata.get("verify_hint_label"))
+
+        flat_subs = sm_data.get("flat_submetrics", [])
+        subs_by_id = sm_data.get("submetrics_by_id", {})
+        flat_refs = sm_data.get("flat_reference_examples", [])
+        refs_by_id = sm_data.get("reference_examples_by_id", {})
+
+        self.assertEqual(len(flat_subs), 42)
+        self.assertEqual(len(subs_by_id), 42)
+        self.assertEqual(len(flat_refs), 39)
+        self.assertEqual(len(refs_by_id), 39)
+
+        # Isolation between primary Fastweb submetrics and reference_examples
+        self.assertTrue(
+            set(subs_by_id.keys()).isdisjoint(set(refs_by_id.keys())),
+            "Fastweb submetrics and reference_examples must share zero IDs",
+        )
+
+        expected_per_metric = {
+            "AV": 8,
+            "AC": 5,
+            "PR": 5,
+            "UI": 3,
+            "S": 4,
+            "C": 6,
+            "I": 6,
+            "A": 5,
+        }
+        metrics_dict = sm_data.get("metrics", {})
+        self.assertEqual(set(metrics_dict.keys()), set(REQUIRED_BASE_METRICS))
+
+        nested_subs = []
+        nested_refs = []
+        total_base_value_pairs = 0
+
+        for metric_key in REQUIRED_BASE_METRICS:
+            m_obj = metrics_dict[metric_key]
+            self.assertEqual(m_obj.get("metric"), metric_key)
+            values_map = m_obj.get("values", {})
+            self.assertEqual(
+                set(values_map.keys()),
+                set(METRIC_MITIGATION_RANK[metric_key].keys()),
+                f"Mismatch of CVSS v3.1 values for {metric_key}",
+            )
+            metric_sub_count = 0
+            for cvss_val, val_obj in values_map.items():
+                total_base_value_pairs += 1
+                self.assertEqual(val_obj.get("cvss_value"), cvss_val)
+                subs = val_obj.get("submetrics", [])
+                refs = val_obj.get("reference_examples", [])
+                self.assertGreater(len(subs), 0, f"Empty submetrics on {metric_key}:{cvss_val}")
+                self.assertGreater(len(refs), 0, f"Empty reference_examples on {metric_key}:{cvss_val}")
+
+                defaults = [s for s in subs if s.get("is_default_for_cvss_value") is True]
+                self.assertEqual(
+                    len(defaults),
+                    1,
+                    f"Expected exactly 1 default submetric for {metric_key}:{cvss_val}, got {len(defaults)}",
+                )
+
+                for s in subs:
+                    self.assertEqual(s.get("metric"), metric_key)
+                    self.assertEqual(s.get("cvss_value"), cvss_val)
+                    nested_subs.append(s)
+                for r in refs:
+                    self.assertEqual(r.get("metric"), metric_key)
+                    self.assertEqual(r.get("cvss_value"), cvss_val)
+                    nested_refs.append(r)
+                metric_sub_count += len(subs)
+
+            self.assertEqual(
+                metric_sub_count,
+                expected_per_metric[metric_key],
+                f"Unexpected Fastweb submetric count on {metric_key}",
+            )
+
+        self.assertEqual(total_base_value_pairs, 22)
+        self.assertEqual(nested_subs, flat_subs)
+        self.assertEqual(nested_refs, flat_refs)
+        for s in flat_subs:
+            self.assertEqual(subs_by_id.get(s["id"]), s)
+        for r in flat_refs:
+            self.assertEqual(refs_by_id.get(r["id"]), r)
+
+        # Critical exact ServiceNow strings & aliases
+        critical_sn_labels = (
+            "Minimal \u2013Guest",
+            "Confidential/ Personal/Standard PII",
+            "Significant/Dirupted",
+            "Internet - Fastweb",
+        )
+        for exact_sn in critical_sn_labels:
+            matches = [
+                s
+                for s in flat_subs
+                if s.get("servicenow_label") == exact_sn and s.get("label") == exact_sn
+            ]
+            self.assertEqual(
+                len(matches),
+                1,
+                f"Expected exact ServiceNow label {exact_sn!r} in servicenow_label and label",
+            )
+            aliases = matches[0].get("servicenow_aliases")
+            self.assertIsInstance(aliases, list)
+            self.assertGreater(
+                len(aliases),
+                0,
+                f"Expected non-empty servicenow_aliases on {matches[0]['id']}",
+            )
+
+        # BLK-02 & OBS-04: domain_note required on sensitive Fastweb submetrics
+        for required_dn_id in (
+            "FW_AV_A_DATACENTER",
+            "FW_AV_A_VPN",
+            "FW_PR_L_MINIMAL_GUEST",
+            "FW_S_U_CREDENTIAL_OF_OTHER_SYSTEM",
+        ):
+            dn = subs_by_id[required_dn_id].get("domain_note")
+            self.assertTrue(
+                isinstance(dn, str) and dn.strip(),
+                f"Expected non-empty domain_note on {required_dn_id}",
+            )
+
+        req_to_base = {"CR": "C", "IR": "I", "AR": "A"}
+
+        # Referential integrity & anti-BLK-01 multi-metric coverage of triage_guidance
+        for s in flat_subs:
+            sm_id = s["id"]
+            sm_metric = s["metric"]
+            sm_val = s["cvss_value"]
+            sm_rank = METRIC_MITIGATION_RANK[sm_metric][sm_val]
+            tg = s.get("triage_guidance")
+            self.assertIsInstance(tg, dict, f"Missing triage_guidance on {sm_id}")
+            q_links = tg.get("questions")
+            cm_links = tg.get("countermeasures")
+            self.assertIsInstance(q_links, list, f"questions must be list on {sm_id}")
+            self.assertIsInstance(cm_links, list, f"countermeasures must be list on {sm_id}")
+
+            for q_link in q_links:
+                qid = q_link.get("question_id")
+                rel = q_link.get("relation")
+                opt_labels = q_link.get("option_labels")
+                reason = q_link.get("reason")
+                self.assertIn(qid, questions_options_map, f"Unknown question_id {qid!r} on {sm_id}")
+                self.assertIn(rel, ("verify", "already_considered"), f"Invalid relation {rel!r} on {sm_id}")
+                self.assertIsInstance(opt_labels, list, f"option_labels must be list on {sm_id}")
+                for ol in opt_labels:
+                    self.assertIn(
+                        ol,
+                        questions_options_map[qid],
+                        f"Unknown option_label {ol!r} for {qid} on {sm_id}",
+                    )
+                self.assertTrue(isinstance(reason, str) and reason.strip(), f"Empty reason on {sm_id}")
+
+                if rel == "already_considered":
+                    self.assertGreater(
+                        len(opt_labels),
+                        0,
+                        f"already_considered question link on {sm_id}/{qid} must declare explicit option_labels",
+                    )
+                    for ol in opt_labels:
+                        opt_obj = questions_options_map[qid][ol]
+                        posture = opt_obj.get("posture")
+                        mods = (opt_obj.get("triage_cvss_impact") or {}).get("modified_metrics") or {}
+                        for mod_key, target_val in mods.items():
+                            if mod_key in MODIFIED_TO_BASE:
+                                base_k = MODIFIED_TO_BASE[mod_key]
+                                self.assertEqual(
+                                    base_k,
+                                    sm_metric,
+                                    f"BLK-01 violation on {sm_id}/{qid}[{ol}]: {mod_key}:{target_val} is not covered by {sm_metric}:{sm_val}",
+                                )
+                                target_rank = METRIC_MITIGATION_RANK[base_k][target_val]
+                                if posture == "Aggravante":
+                                    self.assertLessEqual(
+                                        sm_rank,
+                                        target_rank,
+                                        f"BLK-01 violation on {sm_id}/{qid}[{ol}]: {sm_metric}:{sm_val} does not cover aggravant {mod_key}:{target_val}",
+                                    )
+                                elif posture == "Mitigante":
+                                    self.assertGreaterEqual(
+                                        sm_rank,
+                                        target_rank,
+                                        f"BLK-01 violation on {sm_id}/{qid}[{ol}]: {sm_metric}:{sm_val} does not cover mitigant {mod_key}:{target_val}",
+                                    )
+                            else:
+                                # CR/IR/AR: baseline is M; only covered a priori when the corresponding impact metric is N (0.0 * Req == 0.0)
+                                self.assertIn(mod_key, req_to_base)
+                                self.assertEqual(
+                                    (sm_metric, sm_val, posture),
+                                    (req_to_base[mod_key], "N", "Mitigante"),
+                                    f"BLK-01 violation on {sm_id}/{qid}[{ol}]: requirement {mod_key}:{target_val} is not covered by {sm_metric}:{sm_val}",
+                                )
+
+                        # Mathematical zero-effect check via calculate_real_risk
+                        probe_metrics = (
+                            {"AV": "A", "AC": "H", "PR": "L", "UI": "R", "S": "U", "C": "L", "I": "L", "A": "L"}
+                            if posture == "Aggravante"
+                            else {"AV": "N", "AC": "L", "PR": "N", "UI": "N", "S": "C", "C": "H", "I": "H", "A": "H"}
+                        )
+                        probe_metrics[sm_metric] = sm_val
+                        probe_vec = "CVSS:3.1/" + "/".join(
+                            f"{m}:{probe_metrics[m]}" for m in REQUIRED_BASE_METRICS
+                        )
+                        probe_res = calculate_real_risk(
+                            probe_vec,
+                            [],
+                            technical_answers={qid: {"label": ol}},
+                        )
+                        self.assertEqual(
+                            probe_res["aggravated_score"],
+                            probe_res["original_score"],
+                            f"BLK-01 non-zero aggravation delta on {sm_id}/{qid}[{ol}]",
+                        )
+                        self.assertEqual(
+                            probe_res["real_risk_score"],
+                            probe_res["original_score"],
+                            f"BLK-01 non-zero mitigation delta on {sm_id}/{qid}[{ol}]",
+                        )
+
+            for cm_link in cm_links:
+                cid = cm_link.get("countermeasure_id")
+                rel = cm_link.get("relation")
+                reason = cm_link.get("reason")
+                self.assertIn(cid, cm_ids, f"Unknown countermeasure_id {cid!r} on {sm_id}")
+                self.assertIn(rel, ("verify", "already_considered"), f"Invalid relation {rel!r} on {sm_id}")
+                self.assertTrue(isinstance(reason, str) and reason.strip(), f"Empty reason on {sm_id}")
+                if rel == "already_considered":
+                    cm_mods = (cm_by_id[cid].get("cvss_impact") or {}).get("modified_metrics") or {}
+                    if cid == "CTRL-NET-SEG" and sm_metric == "AV" and sm_val in ("A", "L", "P"):
+                        self.assertIn(
+                            "MAC:H",
+                            reason,
+                            f"CTRL-NET-SEG already_considered on {sm_id} must explicitly clarify MAC:H in reason",
+                        )
+                    else:
+                        for mod_key, target_val in cm_mods.items():
+                            base_k = MODIFIED_TO_BASE.get(mod_key)
+                            self.assertEqual(
+                                base_k,
+                                sm_metric,
+                                f"BLK-01 CM violation on {sm_id}/{cid}: {mod_key}:{target_val} not covered by {sm_metric}:{sm_val}",
+                            )
+                            self.assertGreaterEqual(
+                                sm_rank,
+                                METRIC_MITIGATION_RANK[base_k][target_val],
+                                f"BLK-01 CM violation on {sm_id}/{cid}: {sm_metric}:{sm_val} weaker than {mod_key}:{target_val}",
+                            )
+
+        # Lexical hygiene
+        raw_lower = raw_text.lower()
+        for forbidden in (
+            "tab 1",
+            "tab 2",
+            "tab 3",
+            "tab 4",
+            "doppio sconto",
+            "doppi sconti",
+        ):
+            self.assertNotIn(
+                forbidden,
+                raw_lower,
+                f"Forbidden lexical term {forbidden!r} found in cvss_submetrics.json",
+            )
+
 
 class EngineUnitTests(SimpleTestCase):
     def test_load_countermeasures_map_from_data_dir_and_no_hardcoded_ids(self):
@@ -980,6 +1276,223 @@ class EngineUnitTests(SimpleTestCase):
             ),
             res_7["total_delta"],
         )
+
+    def test_fastweb_submetric_helpers_and_profile_resolution(self):
+        """TC-ENG-12: Unit tests for Fastweb submetric normalization, default lookup, 4-pass resolution, isolation from reference_examples, and profile resolution."""
+        # Zero hardcoded FW_* or question IDs in engine.py
+        engine_source = (Path(__file__).resolve().parent / "engine.py").read_text(encoding="utf-8")
+        self.assertEqual(
+            re.findall(r"FW_[A-Z0-9_]+", engine_source),
+            [],
+            "Hardcoded FW_* submetric IDs found in engine.py",
+        )
+
+        sm_data = load_cvss_submetrics()
+        self.assertEqual(len(sm_data.get("flat_submetrics", [])), 42)
+        self.assertEqual(load_cvss_submetrics(DATA_DIR / "non_existent_submetrics.json"), {})
+
+        # normalize_fastweb_submetric_key (+ OBS-02 length cap > 256)
+        self.assertEqual(normalize_fastweb_submetric_key(None), "")
+        self.assertEqual(normalize_fastweb_submetric_key("   "), "")
+        self.assertEqual(normalize_fastweb_submetric_key("A" * 300), "")
+        self.assertEqual(
+            normalize_fastweb_submetric_key("Minimal \u2013Guest"),
+            "minimal-guest",
+        )
+        self.assertEqual(
+            normalize_fastweb_submetric_key("Minimal \u00e2\u20ac\u201cGuest"),
+            "minimal-guest",
+        )
+        self.assertEqual(
+            normalize_fastweb_submetric_key("  Minimal   -   Guest  "),
+            "minimal-guest",
+        )
+        self.assertEqual(
+            normalize_fastweb_submetric_key("Confidential / Personal / Standard   PII"),
+            normalize_fastweb_submetric_key("Confidential/ Personal/Standard PII"),
+        )
+        self.assertEqual(
+            normalize_fastweb_submetric_key("  Internet \u2013 Fastweb "),
+            "internet-fastweb",
+        )
+
+        # get_default_fastweb_submetric across all 22 (M, V) pairs + shallow copy guard
+        for metric_key in REQUIRED_BASE_METRICS:
+            for cvss_val in METRIC_MITIGATION_RANK[metric_key]:
+                default_sm = get_default_fastweb_submetric(metric_key, cvss_val)
+                self.assertIsNotNone(default_sm, f"Missing default for {metric_key}:{cvss_val}")
+                self.assertEqual(default_sm["metric"], metric_key)
+                self.assertEqual(default_sm["cvss_value"], cvss_val)
+                self.assertIs(default_sm["is_default_for_cvss_value"], True)
+
+        av_a_def = get_default_fastweb_submetric("av", "a")
+        self.assertEqual(av_a_def["id"], "FW_AV_A_SUBNET")
+        av_a_def["label"] = "MUTATED"
+        av_a_def["servicenow_aliases"].append("POISONED_ALIAS")
+        av_a_def["triage_guidance"]["questions"].append({"question_id": "POISONED"})
+        av_a_def_fresh = get_default_fastweb_submetric("AV", "A")
+        self.assertEqual(av_a_def_fresh["label"], "Subnet")
+        self.assertNotIn("POISONED_ALIAS", av_a_def_fresh["servicenow_aliases"])
+        self.assertNotIn({"question_id": "POISONED"}, av_a_def_fresh["triage_guidance"]["questions"])
+        self.assertEqual(get_default_fastweb_submetric("PR", "L")["id"], "FW_PR_L_STANDARD_USER")
+        self.assertEqual(get_default_fastweb_submetric("A", "H")["id"], "FW_A_H_SIGNIFICANT_DIRUPTED")
+        self.assertIsNone(get_default_fastweb_submetric("AV", "X"))
+        self.assertIsNone(get_default_fastweb_submetric("XX", "N"))
+        self.assertIsNone(get_default_fastweb_submetric(None, "N"))
+
+        # resolve_fastweb_submetric: exact, ID, alias, mojibake, typo, spacing, deep-copy cache isolation & length cap
+        res_exact = resolve_fastweb_submetric("PR", "Minimal \u2013Guest")
+        self.assertIsNotNone(res_exact)
+        self.assertEqual(res_exact["id"], "FW_PR_L_MINIMAL_GUEST")
+        self.assertEqual(res_exact["cvss_value"], "L")
+        orig_aliases_len = len(res_exact["servicenow_aliases"])
+        res_exact["label"] = "MUTATED"
+        res_exact["servicenow_aliases"].append("POISONED_GUEST_ALIAS")
+        res_exact["triage_guidance"]["countermeasures"].append({"countermeasure_id": "POISONED"})
+        res_exact_fresh = resolve_fastweb_submetric("PR", "Minimal \u2013Guest")
+        self.assertEqual(res_exact_fresh["label"], "Minimal \u2013Guest")
+        self.assertEqual(len(res_exact_fresh["servicenow_aliases"]), orig_aliases_len)
+        self.assertNotIn("POISONED_GUEST_ALIAS", res_exact_fresh["servicenow_aliases"])
+        self.assertNotIn(
+            {"countermeasure_id": "POISONED"},
+            res_exact_fresh["triage_guidance"]["countermeasures"],
+        )
+        self.assertIsNone(resolve_fastweb_submetric("AV", "A" * 300))
+
+        res_by_id = resolve_fastweb_submetric("PR", "FW_PR_L_MINIMAL_GUEST")
+        self.assertEqual(res_by_id["id"], "FW_PR_L_MINIMAL_GUEST")
+
+        res_mojibake = resolve_fastweb_submetric("PR", "Minimal \u00e2\u20ac\u201cGuest")
+        self.assertIsNotNone(res_mojibake)
+        self.assertEqual(res_mojibake["id"], "FW_PR_L_MINIMAL_GUEST")
+
+        res_alias_typo = resolve_fastweb_submetric("A", "Significant/Disrupted")
+        self.assertIsNotNone(res_alias_typo)
+        self.assertEqual(res_alias_typo["id"], "FW_A_H_SIGNIFICANT_DIRUPTED")
+        self.assertEqual(res_alias_typo["servicenow_label"], "Significant/Dirupted")
+
+        res_spaced_typo = resolve_fastweb_submetric("a", "  significant / dirupted  ")
+        self.assertIsNotNone(res_spaced_typo)
+        self.assertEqual(res_spaced_typo["id"], "FW_A_H_SIGNIFICANT_DIRUPTED")
+
+        res_pii_spaced = resolve_fastweb_submetric("C", "  Confidential / Personal / Standard   PII ")
+        self.assertIsNotNone(res_pii_spaced)
+        self.assertEqual(res_pii_spaced["id"], "FW_C_H_CONFIDENTIAL_STANDARD_PII")
+
+        res_fw_net = resolve_fastweb_submetric("AV", "  Internet \u2013 Fastweb ")
+        self.assertIsNotNone(res_fw_net)
+        self.assertEqual(res_fw_net["id"], "FW_AV_N_INTERNET_FASTWEB")
+        self.assertEqual(res_fw_net["cvss_value"], "N")
+
+        # Explicit rejection of reference_examples labels & IDs, cross-metric labels, and blanks
+        for metric_k, forbidden_ref in (
+            ("AV", "Public Internet-Facing"),
+            ("AV", "AV_N_PUBLIC_INTERNET"),
+            ("AV", "Corporate VPN / Tunnel Gateway"),
+            ("AC", "Script Kiddie / Commodity Tooling"),
+            ("PR", "Anonymous / Public User"),
+            ("S", "Cross-User Session (Stored XSS)"),
+            ("C", "No Data Disclosure"),
+            ("I", "Arbitrary Code Execution (RCE)"),
+            ("A", "Full System Crash / Outage"),
+            ("AV", "Standard User"),
+            ("AV", ""),
+            ("AV", "   "),
+            ("AV", None),
+        ):
+            self.assertIsNone(
+                resolve_fastweb_submetric(metric_k, forbidden_ref),
+                f"Expected None for ({metric_k!r}, {forbidden_ref!r})",
+            )
+
+        # resolve_fastweb_cvss_profile (1): full 8-metric profile
+        full_profile = resolve_fastweb_cvss_profile({
+            "AV": "Internet - Fastweb",
+            "AC": "Very Low",
+            "PR": "Minimal \u00e2\u20ac\u201cGuest",
+            "UI": "Social Engineering",
+            "S": "Application to Infrastructure",
+            "C": "Confidential / Personal / Standard PII",
+            "I": "Operational/Configuration",
+            "A": "Significant/Disrupted",
+        })
+        self.assertIs(full_profile["is_complete"], True)
+        self.assertIs(full_profile["has_unresolved"], False)
+        self.assertEqual(full_profile["unresolved_metrics"], [])
+        self.assertEqual(
+            full_profile["cvss_vector"],
+            "CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:C/C:H/I:H/A:H",
+        )
+        self.assertEqual(
+            full_profile["selected_submetric_ids"],
+            {
+                "AV": "FW_AV_N_INTERNET_FASTWEB",
+                "AC": "FW_AC_L_VERY_LOW",
+                "PR": "FW_PR_L_MINIMAL_GUEST",
+                "UI": "FW_UI_R_SOCIAL_ENGINEERING",
+                "S": "FW_S_C_APPLICATION_TO_INFRASTRUCTURE",
+                "C": "FW_C_H_CONFIDENTIAL_STANDARD_PII",
+                "I": "FW_I_H_OPERATIONAL_CONFIGURATION",
+                "A": "FW_A_H_SIGNIFICANT_DIRUPTED",
+            },
+        )
+        self.assertEqual(full_profile["servicenow_labels"]["PR"], "Minimal \u2013Guest")
+        self.assertEqual(full_profile["servicenow_labels"]["A"], "Significant/Dirupted")
+        self.assertTrue(all(src == "label" for src in full_profile["resolution_sources"].values()))
+
+        # resolve_fastweb_cvss_profile (2): partial profile + valid fallback_vector_str
+        partial_profile = resolve_fastweb_cvss_profile(
+            {
+                "AV": "VPN",
+                "PR": "Minimal \u2013Guest",
+                "AC": "",
+            },
+            fallback_vector_str="CVSS:3.0/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N",
+        )
+        self.assertIs(partial_profile["is_complete"], True)
+        self.assertIs(partial_profile["has_unresolved"], False)
+        self.assertEqual(partial_profile["unresolved_metrics"], [])
+        self.assertEqual(
+            partial_profile["cvss_vector"],
+            "CVSS:3.1/AV:A/AC:H/PR:L/UI:R/S:U/C:L/I:N/A:N",
+        )
+        self.assertEqual(partial_profile["selected_submetric_ids"]["AV"], "FW_AV_A_VPN")
+        self.assertEqual(partial_profile["selected_submetric_ids"]["PR"], "FW_PR_L_MINIMAL_GUEST")
+        self.assertEqual(partial_profile["selected_submetric_ids"]["AC"], "FW_AC_H_HIGH")
+        self.assertEqual(partial_profile["resolution_sources"]["AV"], "label")
+        self.assertEqual(partial_profile["resolution_sources"]["PR"], "label")
+        self.assertEqual(partial_profile["resolution_sources"]["AC"], "fallback_vector")
+
+        # resolve_fastweb_cvss_profile (3a): unknown / reference_example label WITHOUT fallback
+        unknown_no_fb = resolve_fastweb_cvss_profile({
+            "AV": "Public Internet-Facing",
+            "AC": "Low",
+            "PR": "None",
+            "UI": "None",
+            "S": "Unchanged",
+            "C": "Internal",
+            "I": "None",
+            "A": "None",
+        })
+        self.assertIs(unknown_no_fb["is_complete"], False)
+        self.assertIs(unknown_no_fb["has_unresolved"], True)
+        self.assertEqual(unknown_no_fb["unresolved_metrics"], ["AV"])
+        self.assertIsNone(unknown_no_fb["cvss_vector"])
+        self.assertEqual(unknown_no_fb["resolution_sources"]["AV"], "unresolved")
+
+        # resolve_fastweb_cvss_profile (3b): unknown label WITH valid fallback_vector_str
+        unknown_with_fb = resolve_fastweb_cvss_profile(
+            {"AV": "Unknown Custom Label"},
+            fallback_vector_str="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        )
+        self.assertIs(unknown_with_fb["is_complete"], True)
+        self.assertIs(unknown_with_fb["has_unresolved"], True)
+        self.assertEqual(unknown_with_fb["unresolved_metrics"], ["AV"])
+        self.assertEqual(
+            unknown_with_fb["cvss_vector"],
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        )
+        self.assertEqual(unknown_with_fb["resolution_sources"]["AV"], "fallback_vector")
 
 
 class ApiEndpointTests(SimpleTestCase):
@@ -1577,12 +2090,31 @@ class FrontendContractTests(SimpleTestCase):
             "formatSignedDelta",
             "deltaColorClass",
             "resolveSubmetricLabel",
-            "#### Profilazione Operativa CVSS (Tab 1):",
             "Vettore Base di Catalogo",
-            "Vettore Base Profilato (Tab 1)",
-            "Confermato invariato in Tab 1",
         ):
             self.assertIn(token, source)
+
+        for variants in (
+            (
+                "#### Profilazione Operativa CVSS (Tab 1):",
+                "#### Profilazione Operativa CVSS (1. Profilazione & CVSS):",
+                "#### Profilazione Operativa CVSS Fastweb (1. Profilazione & CVSS):",
+                "#### 1. Profilazione & CVSS",
+            ),
+            (
+                "Vettore Base Profilato (Tab 1)",
+                "Vettore Base Profilato (1. Profilazione & CVSS)",
+            ),
+            (
+                "Confermato invariato in Tab 1",
+                "Confermato invariato in 1. Profilazione & CVSS",
+                "confermato invariato in 1. Profilazione & CVSS",
+            ),
+        ):
+            self.assertTrue(
+                any(v in source for v in variants),
+                f"None of expected Tab 1 / 1. Profilazione & CVSS variants found: {variants}",
+            )
 
         self.assertNotIn("v-html", source)
         self.assertNotIn("CTRL-", source)
@@ -1606,13 +2138,27 @@ class FrontendContractTests(SimpleTestCase):
             "clearAllTriageAnswers",
             "Azzera risposta",
             "Azzera tutte le risposte",
-            "Attivata da Tab 2",
             "Controllo fuori profilo",
-            "Vettore con Aggravanti (Tab 2)",
             "applied_triage_factors",
             "calculationSignature",
         ):
             self.assertIn(token, source)
+
+        for variants in (
+            (
+                "Attivata da Tab 2",
+                "Attivata da 2. Domande Triage Ingegneria",
+            ),
+            (
+                "Vettore con Aggravanti (Tab 2)",
+                "Vettore con Aggravanti (2. Domande Triage Ingegneria)",
+                "Vettore con Aggravanti Triage (2. Domande Triage Ingegneria)",
+            ),
+        ):
+            self.assertTrue(
+                any(v in source for v in variants),
+                f"None of expected Tab 2 / 2. Domande Triage Ingegneria variants found: {variants}",
+            )
 
         for forbidden in (
             "v-html",
@@ -1621,3 +2167,43 @@ class FrontendContractTests(SimpleTestCase):
             "currentRisk.technical_answers",
         ):
             self.assertNotIn(forbidden, source)
+
+    def test_frontend_app_vue_idea16_fastweb_taxonomy_and_option_a_guidance(self):
+        """TC-UI-10: Static check on frontend/src/App.vue for IDEA-16 Fastweb taxonomy, reference examples, Option A guidance, and hygiene."""
+        app_vue = BASE_DIR.parent / "frontend" / "src" / "App.vue"
+        if not app_vue.exists():
+            self.skipTest("frontend/src/App.vue not mounted inside backend container")
+
+        source = app_vue.read_text(encoding="utf-8")
+        for token in (
+            "is_default_for_cvss_value",
+            "reference_examples",
+            "expandedReferenceExamples",
+            "triage_guidance",
+            "questionGuidanceMap",
+            "countermeasureGuidanceMap",
+            "overlap_warning_label",
+            "verify_hint_label",
+            "Mitigazione o aggravante già considerata in 1. Profilazione & CVSS",
+            "Profilazione Operativa CVSS Fastweb (1. Profilazione & CVSS)",
+        ):
+            self.assertIn(token, source)
+
+        for forbidden in (
+            "doppio sconto",
+            "doppi sconti",
+            "FW_",
+            "CTRL-",
+            "v-html",
+            "Riduzione",
+            "currentRisk.technical_answers",
+        ):
+            self.assertNotIn(forbidden, source)
+        self.assertIsNone(re.search(r"doppi[oa]\s+scont[io]", source, re.IGNORECASE))
+
+        source_without_comments = re.sub(r"<!--.*?-->", "", source, flags=re.DOTALL)
+        source_without_comments = re.sub(r"(?<!:)//[^\n]*", "", source_without_comments)
+        self.assertIsNone(
+            re.search(r"\bTab\s+[1-4]\b", source_without_comments, re.IGNORECASE),
+            "Visible template/script strings must use real Tab titles instead of 'Tab 1..4'",
+        )

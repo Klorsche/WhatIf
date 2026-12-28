@@ -20,8 +20,8 @@ Nei tavoli di triage capita spesso che:
 
 ### La Barra in Alto (sempre visibile)
 Appena selezioni una vulnerabilità, nella barra superiore vedi in tempo reale **4 indicatori**:
-- **`Base CVSS`** *(diventa **`Catalogo → Tab 1`** se modifichi almeno una metrica nel Tab 1)*: il punteggio teorico di partenza della vulnerabilità, e l'eventuale punteggio ricalcolato dopo la profilazione operativa.
-- **`Contextualized`**: il punteggio finale dopo profilazione Tab 1, eventuali aggravanti/mitigazioni emerse nel Tab 2 e contromisure attive Tab 3.
+- **`Base CVSS`** *(diventa **`Catalogo → 1. Profilazione & CVSS`** se modifichi almeno una metrica in **`1. Profilazione & CVSS`**)*: il punteggio teorico di partenza della vulnerabilità, e l'eventuale punteggio ricalcolato dopo la profilazione operativa.
+- **`Contextualized`**: il punteggio finale dopo la profilazione in **`1. Profilazione & CVSS`**, eventuali aggravanti/mitigazioni emerse in **`2. Domande Triage Ingegneria`** e contromisure attive in **`3. Contromisure Pertinenti`**.
   - Rosso (`9.0 – 10.0`): Critical
   - Arancione (`7.0 – 8.9`): High
   - Giallo (`4.0 – 6.9`): Medium
@@ -40,11 +40,13 @@ Sulla destra della barra dei Tab trovi anche il pulsante rapido **`Copia Verbale
 1. **Cerca la vulnerabilità**: usa il campo di ricerca in alto per trovare il titolo nel catalogo (oggi contiene **275 vulnerabilità**, inclusi i casi Cloud come `S3 Bucket`).
    - La **ricerca intelligente** funziona anche se incolli titoli copiati male da Excel/ServiceNow con caratteri strani (ad esempio `â€“`, apostrofi o virgolette tipografiche): il tool li normalizza automaticamente e ti mostra il titolo pulito e leggibile.
 2. **Leggi il riquadro di sintesi**: sotto la barra di ricerca trovi nome, descrizione ripulita (senza tag HTML o codici sporchi) ed eventuale codice **`CWE`** (se non presente, leggi **`CWE: Non mappato`**).
-3. **Declina i parametri operativi (`Declinazione Operativa dei Parametri CVSS`)**:
+3. **Declina i parametri operativi (`Declinazione Operativa CVSS Fastweb`)**:
    Per ciascuno degli 8 parametri (`AV`, `AC`, `PR`, `UI`, `S`, `C`, `I`, `A`):
-   - Clicca prima la **macro-branca** (es. per `AV`: `Network`, `Adjacent`, `Local` o `Physical`).
-   - Poi clicca la **sotto-opzione concreta** che descrive meglio il sistema reale.
-   - *Esempio pratico Cloud interno*: se stai valutando una risorsa Cloud (come un `S3 Bucket` o un servizio accessibile solo da rete interna/VPC), puoi spostare `AV` da **`Network`** (Internet) ad **`Adjacent`** (rete adiacente/privata).
+   - Clicca prima la **macro-branca** CVSS 3.1 (es. per `AV`: `Network`, `Adjacent`, `Local` o `Physical`).
+   - Poi clicca una delle **42 label ufficiali CVSS Fastweb** usate su ServiceNow (es. `Internet`, `Internet - Fastweb`, `Office`, `DataCenter`, `VPN`, `Subnet`, `Minimal –Guest`, `Social Engineering`, `Special PII`, `Significant/Dirupted`). Ogni label è mappata 1:1 al relativo valore standard CVSS v3.1.
+   - **Avvisi di attenzione (`⚠️`)**: per alcune label particolari (es. `DataCenter`, `VPN`, `Office`, `Credential of other system`, `Minimal –Guest`), compare subito sotto un breve riquadro ambra che ti ricorda cosa verificare col team prima di confermarla.
+   - **Cassetto `Esempi operativi di riferimento`**: sotto ogni metrica puoi aprire un cassetto espandibile di **sola consultazione** (non altera mai il calcolo). È pensato soprattutto per i **triage senza pentester al tavolo** (es. *Responsible Disclosure / Bug Bounty*), per verificare rapidamente se la valorizzazione arrivata da ServiceNow rispecchia davvero il caso reale o va ricalibrata.
+   - *Esempio pratico Cloud interno*: se stai valutando una risorsa Cloud (come un `S3 Bucket` o un servizio accessibile solo da rete interna/VPC), puoi spostare `AV` da **`Network`** (`Internet`) ad **`Adjacent`** e selezionare la label Fastweb più aderente (es. `VPN` o `Subnet`).
 4. In fondo vedi il **`Vettore CVSS Calcolato`** e il pulsante **`Vai alle Domande di Triage →`**.
 
 ---
@@ -53,19 +55,23 @@ Sulla destra della barra dei Tab trovi anche il pulsante rapido **`Copia Verbale
 
 In base alla vulnerabilità scelta, il tool mostra automaticamente le domande della **Categoria** più pertinente (es. *Cross-Site Scripting (XSS)*, *SQL / NoSQL Injection*, *Server-Side Request Forgery (SSRF)*, oppure *Generale*).
 
+Se in **`1. Profilazione & CVSS`** hai selezionato label Fastweb con indicazioni collegate alle domande presenti, in alto compare il box compatto **`Spunti da 1. Profilazione & CVSS`** (solo informativo, non blocca né seleziona nulla al posto tuo) e sulle singole domande o opzioni trovi due badge:
+- **Badge azzurro `Verifica consigliata da 1. Profilazione & CVSS`**: ti evidenzia subito i punti chiave da chiedere a Ingegneria sulla base della label scelta.
+- **Badge ambra `Mitigazione o aggravante già considerata in 1. Profilazione & CVSS`**: ti avvisa che quel fattore è già espresso nel punteggio Base Fastweb, così eviti di conteggiarlo due volte (puoi comunque registrare la risposta se in riunione emerge una condizione aggiuntiva reale).
+
 Per ogni **`Punto di Confronto`**:
 - **`Cosa Chiedere in Riunione`**: leggi o parafrasa questa domanda al team.
 - **`Cosa deve ascoltare l'analista`** (riquadro ambra): un suggerimento pratico per capire se la risposta ridimensiona davvero il rischio dichiarato dal pentester.
 - **`Risposta / Riscontro Tecnico del Team`**: clicca l'opzione emersa dal tavolo. Ogni risposta mostra un badge colorato:
-  - Verde **`Mitigante`**: riduce l'esposizione o l'impatto pratico (può auto-attivare una contromisura nel Tab 3 o mitigare subito lo score).
+  - Verde **`Mitigante`**: riduce l'esposizione o l'impatto pratico (può auto-attivare una contromisura in **`3. Contromisure Pertinenti`** o mitigare subito lo score).
   - Grigio **`Neutro`**: situazione intermedia o standard (nessuna variazione numerica).
   - Rosso **`Aggravante`**: conferma una condizione che facilita o peggiora l'attacco (alza subito il punteggio in tempo reale con Delta positivo **`+`**).
 - **Chip informativi sulle opzioni**: sotto la descrizione di alcune risposte trovi dei piccoli chip che anticipano subito l'effetto pratico:
-  - Chip verde **`Attiva: ...`**: indica quale contromisura del Tab 3 verrà accesa automaticamente scegliendo quella risposta (es. `Attiva: CM-02`). Se un controllo non è compatibile con la vulnerabilità selezionata, compare una breve nota che spiega perché non viene auto-attivato.
+  - Chip verde **`Attiva: ...`**: indica quale contromisura di **`3. Contromisure Pertinenti`** verrà accesa automaticamente scegliendo quella risposta (es. `Attiva: CM-02`). Se un controllo non è compatibile con la vulnerabilità selezionata, compare una breve nota che spiega perché non viene auto-attivato.
   - Chip colorati sulle metriche (verde per `Mitigante`, rosso per `Aggravante`): anticipano in modo sintetico il parametro CVSS interessato dalla scelta.
-- **Correggere o togliere una risposta**: se hai cliccato un'opzione per sbaglio (o il team non conferma quel dettaglio), puoi **ricliccare la stessa risposta** per deselezionarla, oppure cliccare **`Azzera risposta`** su quella singola domanda. Per ripartire da zero sul Tab 2 c'è il pulsante **`Azzera tutte le risposte`** in alto a destra. In entrambi i casi rientrano subito aggravanti e contromisure auto-attivate, **senza spegnere** i controlli che avevi attivato manualmente nel Tab 3.
+- **Correggere o togliere una risposta**: se hai cliccato un'opzione per sbaglio (o il team non conferma quel dettaglio), puoi **ricliccare la stessa risposta** per deselezionarla, oppure cliccare **`Azzera risposta`** su quella singola domanda. Per ripartire da zero in **`2. Domande Triage Ingegneria`** c'è il pulsante **`Azzera tutte le risposte`** in alto a destra. In entrambi i casi rientrano subito aggravanti e contromisure auto-attivate, **senza spegnere** i controlli che avevi attivato manualmente in **`3. Contromisure Pertinenti`**.
 
-Le scelte fatte qui accendono un pallino verde sul Tab 2, aggiornano subito il punteggio in alto e vengono riportate con effetto e motivazione nel **Tab 4** e nel **Verbale** finale.
+Le scelte fatte qui accendono un pallino verde su **`2. Domande Triage Ingegneria`**, aggiornano subito il punteggio in alto e vengono riportate con effetto e motivazione in **`4. Sintesi & Verbale`** e nel **Verbale** finale.
 
 ---
 
@@ -80,10 +86,12 @@ Qui vedi inizialmente **solo le contromisure pertinenti** alla vulnerabilità se
 | **`Preventive`** *(14 nel catalogo)* | Verde | Blocca o rende molto più difficile l'attacco **prima** che vada a segno (es. WAF, MFA, Cifratura, Segmentazione, CSP, Prepared Statements, Hardening, Anti-DDoS, API Gateway, PAM, Rate Limiting, Firma Digitale/JWT, RASP). | **Abbassa il punteggio in modo prudente e conservativo**, senza mai peggiorarlo né azzerarlo artificialmente. |
 | **`Detective`** *(2 nel catalogo)* | Viola | Non impedisce l'attacco, ma **lo scopre e lo segnala in fretta** riducendo i tempi di reazione (**MTTD**): `Centralized Logging & SIEM Integration` ed `Endpoint Detection and Response (EDR/XDR)`. | **Nessuna modifica numerica (`0.0`)** per non falsare la gravità intrinseca del problema. Viene comunque tracciata nel verbale come difesa di monitoraggio. |
 
-#### Come riconoscere l'origine di una contromisura attiva
-Quando accendi (o il tool accende per te) uno switch nel Tab 3, un badge colorato ti aiuta a ricordare da dove nasce la scelta:
-- **Badge blu/indaco `Attivata da Tab 2`**: indica un controllo acceso automaticamente perché hai scelto una risposta **`Mitigante`** nel Tab 2. Resti comunque libero di **spegnerlo a mano** con lo switch se in riunione emerge che nella pratica quel controllo non è attivo su quel sistema.
+#### Come riconoscere l'origine di una contromisura e gli spunti da `1. Profilazione & CVSS`
+Quando scorri o attivi una contromisura in **`3. Contromisure Pertinenti`**, in alto puoi vedere il box compatto **`Spunti da 1. Profilazione & CVSS`** (solo informativo, mai bloccante: gli switch restano sempre modificabili a mano). Sulle singole schede compaiono badge colorati che ti aiutano a capire subito origine e contesto:
+- **Badge blu/indaco `Attivata da 2. Domande Triage Ingegneria`**: indica un controllo acceso automaticamente perché hai scelto una risposta **`Mitigante`** in **`2. Domande Triage Ingegneria`**. Resti comunque libero di **spegnerlo a mano** con lo switch se in riunione emerge che nella pratica quel controllo non è attivo su quel sistema.
 - **Badge ambra `Aggiunta manualmente`**: compare quando attivi un controllo **fuori profilo** (cioè scelto dal catalogo completo dopo aver cliccato **`Mostra tutte (16)`**, ma non suggerito automaticamente per quella vulnerabilità). Sotto il titolo vedrai anche il promemoria *"Controllo fuori profilo — verificare applicabilità reale"*.
+- **Badge azzurro `Verifica consigliata da 1. Profilazione & CVSS`**: ti suggerisce che, data la label Fastweb scelta in **`1. Profilazione & CVSS`**, conviene chiedere conferma a Ingegneria se questa difesa è realmente presente.
+- **Badge ambra `Mitigazione o aggravante già considerata in 1. Profilazione & CVSS`**: segnala che il fattore coperto da quel controllo è già incluso nella label Fastweb scelta nel punteggio Base, così valuti con trasparenza se attivarlo davvero come protezione aggiuntiva o lasciarlo spento.
 
 #### Se manca una contromisura tra quelle suggerite: **`Mostra tutte (16)`**
 - In alto a destra clicca **`Mostra tutte (16)`** (diventa **`Catalogo completo (16)`**) per vedere tutte le contromisure aziendali disponibili.
@@ -100,17 +108,18 @@ Quando accendi (o il tool accende per te) uno switch nel Tab 3, un badge colorat
 È la schermata conclusiva da proiettare o leggere prima di chiudere la riunione:
 - **Cerchio del `Contextualized Severity Score`**: punteggio finale e fascia (`Critical`, `High`, `Medium`, `Low`, `None`).
 - **3 riquadri di confronto**:
-  - **`Base CVSS (Catalogo)`** *(oppure **`Base CVSS (Catalogo → Tab 1)`** con `Delta Tab 1` se hai modificato metriche nel Tab 1; altrimenti vedi *"Confermato in Tab 1"*).*
-  - **`Delta Contromisure`** *(diventa **`Delta Complessivo`** se hai modificato il Tab 1 oppure hai selezionato un'aggravante nel Tab 2, con la scomposizione chiara tra **`Tab 1`**, **`Aggravanti Tab 2`** e **`Mitigazioni`**).* Il segno mostra **`-`** se il rischio scende, **`+`** se sale, **`0.0`** se invariato.
+  - **`Base CVSS (Catalogo)`** *(oppure **`Base CVSS (Catalogo → 1. Profilazione & CVSS)`** con **`Delta 1. Profilazione & CVSS`** se hai modificato metriche in **`1. Profilazione & CVSS`**; altrimenti vedi *"Confermato in 1. Profilazione & CVSS"*).*
+  - **`Delta Contromisure`** *(diventa **`Delta Complessivo`** se hai modificato **`1. Profilazione & CVSS`** oppure hai selezionato un'aggravante in **`2. Domande Triage Ingegneria`**, con la scomposizione chiara tra **`1. Profilazione & CVSS`**, **`Aggravanti 2. Domande Triage Ingegneria`** e **`Mitigazioni`**).* Il segno mostra **`-`** se il rischio scende, **`+`** se sale, **`0.0`** se invariato.
   - **`Priorità Concordata`** (`P1`–`P4`).
 - **`Guida Operativa Ingegneria`**: indicazione concreta coerente con il punteggio e le mitigazioni attive (incluso il caso **`0.0`**, trattato come finding informativo **`P4 - Informational / None`** senza urgenze fittizie).
 - **`Tracciabilità Tecnica dei Vettori CVSS`**:
-  - Mostra sempre il **`Vettore Base di Catalogo`**: se non hai toccato le metriche nel Tab 1, compare il badge verde **`Confermato invariato in Tab 1`**.
-  - Se nel Tab 1 hai modificato almeno una metrica (es. `AV` da `Network` ad `Adjacent`), compare il riquadro ambra **`Vettore Base Profilato (Tab 1)`** con il punteggio ricalcolato, il `Delta Tab 1` e i **chip riassuntivi** delle metriche cambiate insieme alla sotto-opzione operativa scelta (es. `AV: N → A — Corporate VPN / Tunnel Gateway`).
-  - Se nel Tab 2 hai selezionato almeno una risposta **`Aggravante`** che peggiora il contesto, compare il riquadro rosso **`Vettore con Aggravanti (Tab 2)`** con il punteggio aggiornato verso l'alto e il badge **`Delta Tab 2: +...`**.
-  - Mostra il **`Vettore Ambientale Modificato`** e l'elenco **`Effetti delle Contromisure Attive`** (dove i controlli accesi dal Tab 2 mostrano anche il badge **`Attivata da Tab 2`**).
-- **`Riscontri Tecnici della Condivisione`**: riepiloga ogni risposta registrata nel Tab 2 con domanda, opzione scelta, badge (`Mitigante`/`Neutro`/`Aggravante`), effetto sul punteggio e motivazione sintetica.
-- Pulsante **`Copia Verbale per Ingegneria`**: copia il riassunto completo in formato Markdown ordinato, pronto da incollare in **Jira**, **Confluence** o per evidenza **Audit**. Oltre al confronto **Catalogo → Tab 1 → Aggravanti (Tab 2) → Ambientale** e al **`Delta Complessivo vs Catalogo`** scomposto (`Profilazione Tab 1`, `Aggravanti Tab 2`, `Mitigazioni Tab 2/3`), il verbale include la sezione **`Profilazione Operativa CVSS (Tab 1)`** con tutte e 8 le metriche e la relativa sotto-label operativa scelta (anche quando la lettera CVSS è rimasta invariata ma hai selezionato una descrizione più precisa, come *Internal Routable LAN*), e i dettagli completi di ogni riscontro del tavolo (risposta, postura, effetto e motivazione) insieme al tag `(Attivata da Tab 2)` sulle contromisure auto-attivate.
+  - Mostra sempre il **`Vettore Base di Catalogo`**: se non hai toccato le metriche in **`1. Profilazione & CVSS`**, compare il badge verde **`Confermato invariato in 1. Profilazione & CVSS`**.
+  - Se in **`1. Profilazione & CVSS`** hai modificato almeno una metrica (es. `AV` da `Network` ad `Adjacent`), compare il riquadro ambra **`Vettore Base Profilato (1. Profilazione & CVSS)`** con il punteggio ricalcolato, il **`Delta 1. Profilazione & CVSS`** e i **chip riassuntivi** delle metriche cambiate insieme alla label Fastweb scelta (es. `AV: N → A — VPN`).
+  - Se in **`2. Domande Triage Ingegneria`** hai selezionato almeno una risposta **`Aggravante`** che peggiora il contesto, compare il riquadro rosso **`Vettore con Aggravanti (2. Domande Triage Ingegneria)`** con il punteggio aggiornato verso l'alto e il badge **`Delta 2. Domande Triage Ingegneria: +...`**.
+  - Sotto trovi il riepilogo **`Profilazione CVSS Fastweb (1. Profilazione & CVSS)`** con tutte e 8 le label ufficiali selezionate.
+  - Mostra il **`Vettore Ambientale Modificato`** e l'elenco **`Effetti delle Contromisure Attive`** (dove i controlli accesi da **`2. Domande Triage Ingegneria`** mostrano anche il badge **`Attivata da 2. Domande Triage Ingegneria`**).
+- **`Riscontri Tecnici della Condivisione`**: riepiloga ogni risposta registrata in **`2. Domande Triage Ingegneria`** con domanda, opzione scelta, badge (`Mitigante`/`Neutro`/`Aggravante`), effetto sul punteggio e motivazione sintetica.
+- Pulsante **`Copia Verbale per Ingegneria`**: copia il riassunto completo in formato Markdown ordinato, pronto da incollare in **Jira**, **Confluence** o per evidenza **Audit**. Oltre al confronto **Catalogo → 1. Profilazione & CVSS → Aggravanti (2. Domande Triage Ingegneria) → Ambientale** e al **`Delta Complessivo vs Catalogo`** scomposto (`1. Profilazione & CVSS`, `Aggravanti 2. Domande Triage Ingegneria`, `Mitigazioni`), il verbale usa ovunque i veri titoli dei Tab, include la sezione **`Profilazione Operativa CVSS Fastweb (1. Profilazione & CVSS)`** con tutte e 8 le metriche e la relativa label ufficiale Fastweb scelta (anche quando la lettera CVSS è rimasta invariata), e riporta i dettagli completi di ogni riscontro del tavolo insieme al tag `(Attivata da 2. Domande Triage Ingegneria)` sulle contromisure auto-attivate.
 
 #### Come leggere le Priorità attuali (`P1`–`P4`)
 - **`P1 - Critical Priority`** (score `9.0 – 10.0`): intervento immediato / hotfix o contenimento perimetrale prioritario.

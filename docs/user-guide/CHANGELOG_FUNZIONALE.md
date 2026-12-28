@@ -69,6 +69,25 @@ Le fondamenta del tool garantiscono valutazioni trasparenti, difendibili e pront
 
 ---
 
+## `IDEA-16` — CVSS Fastweb (Label ServiceNow), Esempi Operativi & Spunti tra Tab *(Validata)*
+
+### Cosa è stato migliorato (in parole semplici)
+- **42 label ufficiali CVSS Fastweb nel Tab `1. Profilazione & CVSS`**: sotto ogni metrica (`AV`, `AC`, `PR`, `UI`, `S`, `C`, `I`, `A`) scegli prima la branca standard CVSS 3.1 (es. *Network* o *Adjacent*) e poi la **label ufficiale usata su ServiceNow** (es. `Internet`, `Internet - Fastweb`, `Office`, `DataCenter`, `VPN`, `Subnet`, `Minimal –Guest`, `Social Engineering`, `Special PII`, `Significant/Dirupted`). Ogni label è collegata 1:1 al relativo valore numerico standard CVSS v3.1.
+- **Cassetto espandibile `Esempi operativi di riferimento` (sola consultazione)**: sotto ogni metrica trovi un cassetto richiudibile che conserva gli esempi concreti di riferimento senza modificare il calcolo. È utile soprattutto nei **triage senza pentester al tavolo** (es. segnalazioni *Responsible Disclosure / Bug Bounty*) per confrontare la valorizzazione letta su ServiceNow con il contesto reale e capire se confermarla o ricalibrarla.
+- **Avvisi di attenzione contestuali (`⚠️`)**: quando selezioni una label che richiede cautela operativa (es. `DataCenter`, `VPN`, `Office`, `Credential of other system`, `Minimal –Guest`), compare subito un breve riquadro ambra direttamente sotto la scheda.
+- **Spunti chiari tra Tab (mai automatici o bloccanti)**: le scelte fatte in **`1. Profilazione & CVSS`** **non attivano né spengono mai controlli di nascosto**, ma mostrano un box compatto **`Spunti da 1. Profilazione & CVSS`** e badge dedicati in **`2. Domande Triage Ingegneria`** e **`3. Contromisure Pertinenti`**:
+  - **Badge azzurro `Verifica consigliata da 1. Profilazione & CVSS`**: segnala subito quali domande o contromisure conviene verificare con Ingegneria;
+  - **Badge ambra `Mitigazione o aggravante già considerata in 1. Profilazione & CVSS`**: avvisa quando un fattore è già espresso nel punteggio Base Fastweb per evitare di conteggiarlo due volte, **senza bloccare l'analista** se esiste davvero una protezione aggiuntiva.
+- **Nomi dei Tab uniformati ovunque e Verbale completo**: badge, box riepilogativi, **`4. Sintesi & Verbale`** e il testo Markdown copiato usano sempre i **veri titoli dei Tab** (`1. Profilazione & CVSS`, `2. Domande Triage Ingegneria`, `3. Contromisure Pertinenti`, `4. Sintesi & Verbale`) e riportano tutte e 8 le label Fastweb nella sezione **`Profilazione Operativa CVSS Fastweb (1. Profilazione & CVSS)`**.
+
+### Come provarlo subito
+1. Nel Tab **`1. Profilazione & CVSS`** cerca **`SQL Injection`** e simula un contesto interno con dati sensibili: in `AV` scegli **`Adjacent` → `VPN`** (leggi il breve avviso `⚠️` che compare sotto) e in `C` scegli **`High` → `Special PII`**.
+2. Apri il cassetto **`Esempi operativi di riferimento`** sotto `AV` o `C`: puoi consultare gli esempi concreti in sola lettura senza alterare il punteggio.
+3. Passa al Tab **`2. Domande Triage Ingegneria`** e al Tab **`3. Contromisure Pertinenti`**: vedrai il box **`Spunti da 1. Profilazione & CVSS`** con i badge azzurri **`Verifica consigliata da 1. Profilazione & CVSS`** e ambra **`Mitigazione o aggravante già considerata in 1. Profilazione & CVSS`**. Verifica che nessun controllo sia stato attivato automaticamente solo per aver cambiato label nel Tab 1.
+4. Vai al Tab **`4. Sintesi & Verbale`** e clicca **`Copia Verbale per Ingegneria`**: controlla che la sezione **`Profilazione Operativa CVSS Fastweb (1. Profilazione & CVSS)`** riporti tutte e 8 le label scelte e i veri titoli dei Tab.
+
+---
+
 ## Prossimi passi in roadmap *(non ancora attivi)*
 
 Tra le idee già censite nel backlog (non ancora rilasciate in questa versione) ci sono:

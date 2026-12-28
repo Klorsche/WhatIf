@@ -31,7 +31,9 @@
 | ID | Titolo | Priorità | Dipende da | Stato | Sforzo stimato |
 |---|---|---|---|---|---|
 | `IDEA-15` | **Tab 2 Attivo ↔ Tab 3**: auto-attivazione contromisure da Mitiganti, Aggravanti real-time su score/delta & Reset risposte | `P1` | `IDEA-08` | `Validata` | Medio |
-| `IDEA-16` | **CVSS Fastweb (Label Custom Aziendali)**: mappatura 1:1 su CVSS 3.1, allineamento ServiceNow & link a mitiganti/aggravanti | `P1` | `IDEA-15` | `Inbox` | Medio |
+| `IDEA-16` | **CVSS Fastweb (Label Custom Aziendali)**: mappatura 1:1 su CVSS 3.1, allineamento ServiceNow & link a mitiganti/aggravanti | `P1` | `IDEA-15` | `Validata` | Medio |
+| `IDEA-18` | **UI Priority-First, Linguaggio Parlante PM & Note AVIT**: rimozione sigle Environmental in primo piano, associazione 1:1 Esempi→Label Fastweb, allineamento VPN Corporate (`AV:A`) | `P1` | `IDEA-16` | `Analisi` | Basso-Medio |
+| `IDEA-17` | **Revisione Tassonomia CVSS verso Rischio Tecnico**: disaccoppiamento dal rischio business (es. Confidenzialità) | `P2` | `IDEA-16` | `Inbox` | Basso-Medio |
 | `IDEA-13` | **Modello di Priority a 6 Livelli & Risk SLA Matrix (Req. 20 — 2LoD & Legge 90/2024 ACN)** | `P1` | — | `Analisi` | Medio |
 | `IDEA-14` | **Selettore Scenario Operativo** (Segnalazione Esterna/Destrutturata vs Penetration Test Strutturato) | `P1` | `IDEA-13` | `Analisi` | Basso-Medio |
 | `IDEA-01` | **Nuovi Output di Rischio**: Impatto Tecnico, Indice di Probabilità e Priority Raffinata (su 6 livelli) | `P1` | `IDEA-13` | `Analisi` | Medio |
@@ -69,15 +71,43 @@
 ---
 
 ### `IDEA-16` — CVSS Fastweb (Tassonomia Custom Aziendale mappata su CVSS 3.1 & ServiceNow)
-- **Origine**: Richiesta Product Owner (25/12/2026) — allineare la declinazione operativa del CVSS alle **label di contesto customizzate Fastweb** realmente usate su ServiceNow da pentester e analisti.
+- **Origine**: Richiesta Product Owner (25/12/2026) — allineare la declinazione operativa del CVSS alle **label di contesto customizzate Fastweb** realmente usate su ServiceNow da pentester e analisti (CVSS Base v3.1 arricchito con label "quasi-environmental").
+- **Tassonomia Ufficiale CVSS Fastweb (ServiceNow → CVSS v3.1 Base)**:
+  - **Attack Vector (`AV`)**: `Internet` (`N`), `Internet - Fastweb` (`N`), `Office` (`N`), `DataCenter` (`A`), `VPN` (`A`), `Subnet` (`A`), `Local` (`L`), `Physical` (`P`)
+  - **Attack Complexity (`AC`)**: `Minimal` (`L`), `Very Low` (`L`), `Low` (`L`), `High` (`H`), `Very High` (`H`)
+  - **Privileges Required (`PR`)**: `None` (`N`), `Minimal –Guest` (`L`), `Standard User` (`L`), `Elevated` (`H`), `System` (`H`)
+  - **User Interaction (`UI`)**: `None` (`N`), `Social Engineering` (`R`), `Active` (`R`)
+  - **Scope (`S`)**: `Unchanged` (`U`), `Credential of other system` (`U`), `Application to Infrastructure` (`C`), `Other` (`C`)
+  - **Vuln Confidentiality (`C`)**: `None` (`N`), `Public` (`N`), `Internal` (`L`), `Confidential/ Personal/Standard PII` (`H`), `Special PII` (`H`), `Critical/Highly Sensitive` (`H`)
+  - **Vuln Integrity (`I`)**: `None` (`N`), `Minor/Cosmetic` (`L`), `Operational/Configuration` (`H`), `Data Corruption` (`H`), `Manipulation` (`H`), `Systemic/Critical` (`H`)
+  - **Vuln Availability (`A`)**: `None` (`N`), `Minimal/Transient` (`L`), `Minor/Degraded` (`L`), `Significant/Dirupted` (`H`), `Critical/Catastrophic` (`H`)
 - **Obiettivo**:
-  1. Sostituire o affiancare in modo 100% data-driven (`backend/data/cvss_submetrics.json`) le sotto-label generiche attuali con i **parametri customizzati Fastweb** per ciascuno degli 8 elementi del vettore CVSS 3.1 (`AV, AC, PR, UI, S, C, I, A`), mantenendo la mappatura rigorosa 1:1 verso i valori standard FIRST CVSS v3.1.
-  2. Garantire l'allineamento diretto con le label/valori esportati da **ServiceNow** (sfruttando il Round-Trip di `IDEA-07` in vista dell'import Excel `IDEA-03`).
-  3. **Collegamento ai fattori mitiganti/aggravanti**: dove tecnicamente pertinente, associare già le label di contesto Fastweb ai fattori mitiganti/aggravanti e/o alle contromisure del tool (riutilizzando il motore data-driven introdotto da `IDEA-15` senza double-counting).
-- **Domande aperte prima dello sviluppo**:
-  - Fornire la tabella ufficiale delle label custom **CVSS Fastweb** (es. da ServiceNow o documento di processo interno) per mapparle fedelmente in `cvss_submetrics.json`.
-  - Confermare se le label Fastweb devono **sostituire** le sotto-label attuali di `matricecorrelazione.md` oppure essere selezionabili come profilo/tassonomia primaria con alias di compatibilità.
+  1. Sostituire in modo 100% data-driven (`backend/data/cvss_submetrics.json`) le sotto-label generiche attuali con i **parametri customizzati Fastweb** per ciascuno degli 8 elementi del vettore CVSS 3.1 (`AV, AC, PR, UI, S, C, I, A`), mantenendo la mappatura rigorosa 1:1 verso i valori standard FIRST CVSS v3.1.
+  2. Garantire l'allineamento diretto e lossless con le label/valori esportati da **ServiceNow** (inclusi eventuali alias/typo reali come `Minimal –Guest` o `Significant/Dirupted`, sfruttando il principio di Round-Trip di `IDEA-07` in vista dell'import Excel `IDEA-03`).
+  3. **Collegamento ai fattori mitiganti/aggravanti**: dove tecnicamente pertinente, associare le label di contesto Fastweb ai fattori mitiganti/aggravanti e/o alle contromisure del tool (riutilizzando il motore data-driven introdotto da `IDEA-15` senza double-counting).
+- **Decisioni confermate dal Product Owner (28/12/2026)**:
+  1. `AV`: confermata la label esatta ServiceNow **`Internet - Fastweb`** → `Network` (`N`).
+  2. **Tassonomia primaria + Esempi operativi conservati**: il **CVSS Fastweb** diventa la tassonomia primaria selezionabile in Tab 1 (allineata 1:1 a ServiceNow/Excel con alias esatti inclusi `Minimal –Guest` e `Significant/Dirupted`); le **vecchie sotto-label descrittive** (38 esempi concreti ereditati) restano consultabili a video come **esempi operativi di riferimento** (utilissimi soprattutto nel triage senza pentester al tavolo, es. Responsible Disclosure / Bug Bounty, per verificare se ricalibrare la valorizzazione sul tool e su ServiceNow).
+  3. **Opzione A (Suggerimenti senza automatismi nascosti)**: le label Fastweb in `1. Profilazione & CVSS` generano **spunti di verifica e badge** nei tab successivi usando sempre i **veri titoli dei Tab** (`1. Profilazione & CVSS`, `2. Domande Triage Ingegneria`, `3. Contromisure Pertinenti`) e la dicitura pulita **`Mitigazione o aggravante già considerata in 1. Profilazione & CVSS`** (mai "doppi sconti").
 - **Criterio di verifica sul campo**: Inserire/profilare 3 vulnerabilità reali da ServiceNow usando le label Fastweb e verificare che vettore CVSS 3.1, mitiganti/aggravanti collegati e Verbale coincidano esattamente con il linguaggio usato su ServiceNow.
+
+---
+
+### `IDEA-18` — UI Priority-First, Linguaggio Parlante PM & Note AVIT (Rimozione Sigle Environmental in Primo Piano)
+- **Origine**: Feedback sul campo del Product Owner (28/12/2026) durante la verifica live di `IDEA-16`.
+- **Obiettivo**:
+  1. **Gerarchia Priority-First & Note pronte per AVIT ServiceNow**: mettere in primo piano la **Priorità risultante** e le **giustificazioni parlanti** (pronte per essere copiate nelle note dell'**AVIT** di riferimento su ServiceNow), evitando che un PM non tecnico provi a ricopiare il numero/vettore *Contextualized* su ServiceNow (che invece usa il Base Score).
+  2. **Dettaglio Audit in secondo piano**: mantenere il calcolo matematico CVSS v3.1 sotto il cofano e lasciare **CVSS Contextualized, delta e vettore tecnico** in un'area secondaria/discreta (per audit e per mostrare la reattività del tool ai mitiganti/aggravanti).
+  3. **Zero sigle tecniche Environmental nei testi e chip**: sostituire `MAV`, `MAC`, `MPR`, `MC`, `MI`, `MA`, `MS`, `CR` e *"Vettore Ambientale"* da tutti i chip, badge, `triage_guidance` e Verbale principale con **label parlanti** di contesto.
+  4. **Associazione 1:1 degli Esempi Operativi alle singole label Fastweb**: collegare ciascuno dei 39 esempi storici direttamente alla label Fastweb più pertinente (invece che raggruppati solo per valore CVSS), così al click su una label Fastweb l'analista vede subito gli esempi concreti di quella specifica voce.
+  5. **Allineamento policy VPN Corporate (`AV:A`)**: rimuovere/aggiornare la `domain_note` di `VPN` riflettendo la decisione aziendale Fastweb secondo cui la **VPN Corporate** è classificata `AV:A` in quanto protetta da MFA e tool aziendali.
+
+---
+
+### `IDEA-17` — Revisione Tassonomia CVSS verso Rischio Tecnico (Disaccoppiamento dal Rischio Business)
+- **Origine**: Indicazione Product Owner (28/12/2026) durante la definizione di `IDEA-16`.
+- **Obiettivo**: Evolvere la tassonomia CVSS Fastweb (a partire in particolare dalla metrica **Confidenzialità**, che oggi usa classi di dato/business come *Public*, *Internal*, *Standard PII*, *Special PII*, *Critical/Highly Sensitive*) verso un modello più **puramente tecnico** e disaccoppiato dalla valutazione di business (lasciando la componente business/privacy al **Data Mapping** di `IDEA-02` e alla matrice di Priority 2LoD di `IDEA-13`).
+- **Impatto architetturale**: Essendo `cvss_submetrics.json` 100% data-driven, la futura revisione potrà essere introdotta senza toccare la logica del motore, mantenendo gli alias storici ServiceNow per la retrocompatibilità degli import.
 
 ---
 

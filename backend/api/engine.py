@@ -1,3 +1,4 @@
+import copy
 import html
 import json
 import logging
@@ -11,6 +12,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 COUNTERMEASURES_FILE = DATA_DIR / "countermeasures.json"
 TECH_QUESTIONS_FILE = DATA_DIR / "technical_triage_questions.json"
+SUBMETRICS_FILE = DATA_DIR / "cvss_submetrics.json"
 
 ENVIRONMENTAL_PREFIXES = (
     "MAV:", "MAC:", "MPR:", "MUI:", "MS:", "MC:", "MI:", "MA:",
@@ -103,6 +105,7 @@ _CANONICAL_PUNCT_TABLE = str.maketrans({
 _CM_CACHE = {"path": None, "mtime_ns": None, "data": {}}
 _TQ_CACHE = {"path": None, "mtime_ns": None, "data": {}}
 _TQ_FAMILIES_CACHE = {"path": None, "mtime_ns": None, "data": frozenset()}
+_SUBMETRICS_CACHE = {"path": None, "mtime_ns": None, "data": {}}
 
 
 def load_countermeasures_map(cm_file=None):
@@ -201,6 +204,26 @@ def load_triage_families(tq_file=None):
 
     _, frozen_families = _refresh_triage_questions_caches(path, mtime_ns)
     return frozen_families
+
+
+def load_cvss_submetrics(submetrics_file=None):
+    """Load CVSS Fastweb submetrics payload from JSON, cached atomically by file mtime_ns."""
+    global _SUBMETRICS_CACHE
+    path = Path(submetrics_file) if submetrics_file else SUBMETRICS_FILE
+    if not path.exists():
+        return {}
+
+    mtime_ns = path.stat().st_mtime_ns
+    cached = _SUBMETRICS_CACHE
+    if cached["path"] == path and cached["mtime_ns"] == mtime_ns:
+        return cached["data"]
+
+    with path.open("r", encoding="utf-8") as f:
+        payload = json.load(f)
+
+    data = payload if isinstance(payload, dict) else {}
+    _SUBMETRICS_CACHE = {"path": path, "mtime_ns": mtime_ns, "data": data}
+    return data
 
 
 def parse_vector_to_dict(vector_str):
@@ -333,6 +356,223 @@ def canonicalize_lookup_key(text):
     val = repair_mojibake(val)
     val = val.translate(_CANONICAL_PUNCT_TABLE).lower()
     return re.sub(r"\s+", " ", val).strip()
+
+
+def normalize_fastweb_submetric_key(text):
+    """Normalize a Fastweb CVSS submetric lookup key (mojibake, dashes, slashes, and whitespace)."""
+    if not isinstance(text, str):
+        return ""
+    cleaned = text.strip()
+    if not cleaned or len(cleaned) > 256:
+        return ""
+    val = canonicalize_lookup_key(cleaned)
+    if not val:
+        return ""
+    val = re.sub(r"\s*-\s*", "-", val)
+    val = re.sub(r"\s*/\s*", "/", val)
+    return re.sub(r"\s+", " ", val).strip()
+
+
+def _get_fastweb_submetrics_for_metric(metric_key, submetrics_data=None):
+    """Return only primary Fastweb submetrics for a base metric (never reference_examples)."""
+    if not isinstance(metric_key, str):
+        return []
+    m_key = metric_key.strip().upper()
+    if m_key not in REQUIRED_BASE_METRICS:
+        return []
+
+    data = submetrics_data if isinstance(submetrics_data, dict) else load_cvss_submetrics()
+    metrics_map = data.get("metrics")
+    if isinstance(metrics_map, dict):
+        m_entry = metrics_map.get(m_key)
+        values_map = m_entry.get("values") if isinstance(m_entry, dict) else None
+        if isinstance(values_map, dict):
+            results = []
+            for val_entry in values_map.values():
+                if not isinstance(val_entry, dict):
+                    continue
+                subs = val_entry.get("submetrics")
+                if not isinstance(subs, list):
+                    continue
+                for sm in subs:
+                    if isinstance(sm, dict):
+                        results.append(sm)
+            return results
+
+    flat = data.get("flat_submetrics")
+    if isinstance(flat, list):
+        return [sm for sm in flat if isinstance(sm, dict) and sm.get("metric") == m_key]
+    return []
+
+
+def get_default_fastweb_submetric(metric, cvss_value, submetrics_data=None):
+    """Return a deep copy of the default Fastweb submetric for (metric, cvss_value), or None."""
+    if not isinstance(metric, str) or not isinstance(cvss_value, str):
+        return None
+    m_key = metric.strip().upper()
+    v_key = cvss_value.strip().upper()
+    if not m_key or not v_key or m_key not in REQUIRED_BASE_METRICS:
+        return None
+
+    candidates = [
+        sm
+        for sm in _get_fastweb_submetrics_for_metric(m_key, submetrics_data)
+        if sm.get("cvss_value") == v_key
+    ]
+    if not candidates:
+        return None
+
+    for sm in candidates:
+        if sm.get("is_default_for_cvss_value") is True:
+            return copy.deepcopy(sm)
+    return copy.deepcopy(candidates[0])
+
+
+def resolve_fastweb_submetric(metric, raw_label, submetrics_data=None):
+    """
+    Resolve a Fastweb submetric exclusively among the primary Fastweb entries of `metric`
+    (never matching `reference_examples`) across 4 sequential passes:
+    1. Exact match on `servicenow_label`
+    2. Exact match on `label` or `id`
+    3. Exact match on `servicenow_aliases`
+    4. Normalized match via `normalize_fastweb_submetric_key` on `servicenow_label`, `label`, and `servicenow_aliases`
+    """
+    if not isinstance(metric, str) or not isinstance(raw_label, str):
+        return None
+    m_key = metric.strip().upper()
+    cleaned = raw_label.strip()
+    if not m_key or not cleaned or len(cleaned) > 256 or m_key not in REQUIRED_BASE_METRICS:
+        return None
+
+    candidates = _get_fastweb_submetrics_for_metric(m_key, submetrics_data)
+    if not candidates:
+        return None
+
+    # Pass 1: exact match on servicenow_label
+    for sm in candidates:
+        sn_label = sm.get("servicenow_label")
+        if isinstance(sn_label, str) and sn_label.strip() == cleaned:
+            return copy.deepcopy(sm)
+
+    # Pass 2: exact match on label or id
+    for sm in candidates:
+        lbl = sm.get("label")
+        sm_id = sm.get("id")
+        if (isinstance(lbl, str) and lbl.strip() == cleaned) or (
+            isinstance(sm_id, str) and sm_id.strip() == cleaned
+        ):
+            return copy.deepcopy(sm)
+
+    # Pass 3: exact match on servicenow_aliases
+    for sm in candidates:
+        aliases = sm.get("servicenow_aliases")
+        if isinstance(aliases, (list, tuple)):
+            for alias in aliases:
+                if isinstance(alias, str) and alias.strip() == cleaned:
+                    return copy.deepcopy(sm)
+
+    # Pass 4: normalized match on servicenow_label, label, and servicenow_aliases
+    norm_query = normalize_fastweb_submetric_key(cleaned)
+    if norm_query:
+        for sm in candidates:
+            aliases = sm.get("servicenow_aliases")
+            alias_list = aliases if isinstance(aliases, (list, tuple)) else ()
+            for cand in (sm.get("servicenow_label"), sm.get("label"), *alias_list):
+                if isinstance(cand, str) and cand:
+                    if normalize_fastweb_submetric_key(cand) == norm_query:
+                        return copy.deepcopy(sm)
+
+    return None
+
+
+def resolve_fastweb_cvss_profile(raw_labels_by_metric, fallback_vector_str=None, submetrics_data=None):
+    """
+    Resolve a dict of `{metric: raw_label}` across all 8 Base CVSS v3.1 metrics,
+    optionally filling omitted/unresolvable metrics from a valid `fallback_vector_str`.
+    """
+    data = submetrics_data if isinstance(submetrics_data, dict) else load_cvss_submetrics()
+
+    normalized_inputs = {}
+    if isinstance(raw_labels_by_metric, dict):
+        for k, v in raw_labels_by_metric.items():
+            if isinstance(k, str):
+                mk = k.strip().upper()
+                if mk in REQUIRED_BASE_METRICS:
+                    normalized_inputs[mk] = v
+
+    fallback_metrics = (
+        parse_vector_to_dict(fallback_vector_str)
+        if is_valid_cvss3_vector(fallback_vector_str)
+        else {}
+    )
+
+    base_metrics = {}
+    selected_submetric_ids = {}
+    servicenow_labels = {}
+    resolved_submetrics = {}
+    resolution_sources = {}
+    unresolved_metrics = []
+
+    for metric in REQUIRED_BASE_METRICS:
+        raw_val = normalized_inputs.get(metric)
+        has_explicit_input = raw_val is not None and (
+            not isinstance(raw_val, str) or bool(raw_val.strip())
+        )
+
+        if has_explicit_input:
+            resolved = (
+                resolve_fastweb_submetric(metric, raw_val, submetrics_data=data)
+                if isinstance(raw_val, str)
+                else None
+            )
+            if resolved is not None:
+                base_metrics[metric] = resolved["cvss_value"]
+                selected_submetric_ids[metric] = resolved["id"]
+                servicenow_labels[metric] = resolved["servicenow_label"]
+                resolved_submetrics[metric] = resolved
+                resolution_sources[metric] = "label"
+                continue
+
+            unresolved_metrics.append(metric)
+
+        fb_cvss_val = fallback_metrics.get(metric)
+        fb_resolved = (
+            get_default_fastweb_submetric(metric, fb_cvss_val, submetrics_data=data)
+            if fb_cvss_val
+            else None
+        )
+        if fb_resolved is not None:
+            base_metrics[metric] = fb_resolved["cvss_value"]
+            selected_submetric_ids[metric] = fb_resolved["id"]
+            servicenow_labels[metric] = fb_resolved["servicenow_label"]
+            resolved_submetrics[metric] = fb_resolved
+            resolution_sources[metric] = "fallback_vector"
+        else:
+            if metric not in unresolved_metrics:
+                unresolved_metrics.append(metric)
+            resolution_sources[metric] = "unresolved"
+
+    is_complete = all(m in base_metrics for m in REQUIRED_BASE_METRICS)
+    cvss_vector = (
+        "CVSS:3.1/" + "/".join(f"{m}:{base_metrics[m]}" for m in REQUIRED_BASE_METRICS)
+        if is_complete
+        else None
+    )
+    if cvss_vector is not None and not is_valid_cvss3_vector(cvss_vector):
+        is_complete = False
+        cvss_vector = None
+
+    return {
+        "is_complete": is_complete,
+        "has_unresolved": len(unresolved_metrics) > 0,
+        "cvss_vector": cvss_vector,
+        "base_metrics": base_metrics,
+        "selected_submetric_ids": selected_submetric_ids,
+        "servicenow_labels": servicenow_labels,
+        "resolved_submetrics": resolved_submetrics,
+        "resolution_sources": resolution_sources,
+        "unresolved_metrics": unresolved_metrics,
+    }
 
 
 def sanitize_text_field(val):

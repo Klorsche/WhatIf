@@ -36,11 +36,12 @@ const selectedSubmetrics = ref({
 // State: Technical Triage Questions Answers
 const triageAnswers = ref({})
 
-// State: Active Countermeasures (intentional manual state + Tab 2 auto-activation overrides)
+// State: Active Countermeasures (intentional manual state + 2. Domande Triage Ingegneria auto-activation overrides)
 const manualCMs = ref({})
 const suppressedAutoCMs = ref({})
 const cmFilterType = ref('ALL') // 'ALL', 'PREVENTIVE', 'DETECTIVE'
 const showAllCountermeasures = ref(false)
+const expandedReferenceExamples = ref({})
 
 // State: Calculation Output
 const currentRisk = ref(null)
@@ -106,7 +107,7 @@ const metricMeta = {
   }
 }
 
-// Submetrics grouped by Metric and CVSS Value
+// Submetrics & Read-Only Reference Examples grouped by Metric and CVSS Value
 const groupedSubmetrics = computed(() => {
   if (!submetricsData.value || !submetricsData.value.metrics) return {}
   const res = {}
@@ -118,6 +119,30 @@ const groupedSubmetrics = computed(() => {
   }
   return res
 })
+
+const groupedReferenceExamples = computed(() => {
+  if (!submetricsData.value || !submetricsData.value.metrics) return {}
+  const res = {}
+  for (const [mKey, mObj] of Object.entries(submetricsData.value.metrics)) {
+    res[mKey] = {}
+    for (const [vKey, vObj] of Object.entries(mObj.values || {})) {
+      res[mKey][vKey] = vObj.reference_examples || []
+    }
+  }
+  return res
+})
+
+const toggleReferenceExamples = (mKey) => {
+  expandedReferenceExamples.value[mKey] = !expandedReferenceExamples.value[mKey]
+}
+
+const verifyHintLabel = computed(() =>
+  submetricsData.value?.metadata?.verify_hint_label || 'Verifica consigliata da 1. Profilazione & CVSS'
+)
+
+const overlapWarningLabel = computed(() =>
+  submetricsData.value?.metadata?.overlap_warning_label || 'Mitigazione o aggravante già considerata in 1. Profilazione & CVSS'
+)
 
 // Custom Base Vector computed property
 const customVector = computed(() => {
@@ -516,10 +541,10 @@ const formatHeroDeltaBreakdown = (r) => {
   if (!r) return ''
   const parts = []
   if (r.is_profile_modified) {
-    parts.push(`Tab 1: ${formatSignedDelta(r.profile_delta)}`)
+    parts.push(`1. Profilazione & CVSS: ${formatSignedDelta(r.profile_delta)}`)
   }
   if (r.is_triage_aggravated) {
-    parts.push(`Aggravanti Tab 2: ${formatSignedDelta(r.triage_aggravation_delta)}`)
+    parts.push(`Aggravanti 2. Domande Triage Ingegneria: ${formatSignedDelta(r.triage_aggravation_delta)}`)
   }
   if (parts.length > 0 || Number(r.countermeasure_delta || 0) !== 0) {
     parts.push(`Mitigazioni: ${formatSignedDelta(r.countermeasure_delta)}`)
@@ -531,13 +556,13 @@ const formatVerbaleDeltaBreakdown = (r) => {
   if (!r) return '_(Nessuna variazione di score)_'
   const parts = []
   if (r.is_profile_modified) {
-    parts.push(`Profilazione Tab 1: ${formatSignedDelta(r.profile_delta)}`)
+    parts.push(`1. Profilazione & CVSS: ${formatSignedDelta(r.profile_delta)}`)
   }
   if (r.is_triage_aggravated) {
-    parts.push(`Aggravanti Tab 2: ${formatSignedDelta(r.triage_aggravation_delta)}`)
+    parts.push(`Aggravanti 2. Domande Triage Ingegneria: ${formatSignedDelta(r.triage_aggravation_delta)}`)
   }
   if (Number(r.countermeasure_delta || 0) !== 0) {
-    parts.push(`Mitigazioni Tab 2/3: ${formatSignedDelta(r.countermeasure_delta)}`)
+    parts.push(`Mitigazioni (2. Domande Triage Ingegneria / 3. Contromisure Pertinenti): ${formatSignedDelta(r.countermeasure_delta)}`)
   }
   return parts.length > 0 ? `_(${parts.join('; ')})_` : '_(Nessuna variazione di score)_'
 }
@@ -558,19 +583,196 @@ const submetricsById = computed(() => {
   return map
 })
 
-const resolveSubmetricLabel = (mKey) => {
-  const selectedId = selectedSubmetrics.value[mKey]
-  const currentVal = baseMetrics.value[mKey]
-  const selectedSub = selectedId ? submetricsById.value[selectedId] : null
-  if (selectedSub && selectedSub.cvss_value === currentVal && selectedSub.label) {
-    return selectedSub.label
+// Data-driven default submetric lookup per CVSS value
+const getDefaultSubmetric = (mKey, valKey) => {
+  const subList = groupedSubmetrics.value[mKey]?.[valKey] || []
+  return subList.find(s => s.is_default_for_cvss_value) || subList[0] || null
+}
+
+const activeSubmetricByMetric = computed(() => {
+  const map = {}
+  for (const mKey of BASE_METRIC_ORDER) {
+    const currentVal = baseMetrics.value[mKey]
+    const selectedId = selectedSubmetrics.value[mKey]
+    const selectedSub = selectedId ? submetricsById.value[selectedId] : null
+    if (selectedSub && selectedSub.cvss_value === currentVal) {
+      map[mKey] = selectedSub
+    } else {
+      map[mKey] = getDefaultSubmetric(mKey, currentVal)
+    }
   }
+  return map
+})
+
+const activeFastwebSubmetrics = computed(() =>
+  BASE_METRIC_ORDER.map(mKey => activeSubmetricByMetric.value[mKey]).filter(Boolean)
+)
+
+const resolveSubmetricLabel = (mKey) => {
+  const activeSub = activeSubmetricByMetric.value[mKey]
+  if (activeSub && activeSub.label) {
+    return activeSub.label
+  }
+  const currentVal = baseMetrics.value[mKey]
   return (
-    groupedSubmetrics.value[mKey]?.[currentVal]?.[0]?.label ||
+    getDefaultSubmetric(mKey, currentVal)?.label ||
     metricMeta[mKey]?.valueLabels?.[currentVal] ||
     currentVal
   )
 }
+
+// Cross-tab advisory guidance (pure read-only hints & warnings; zero automatic mutations)
+const formatSubmetricSource = (sub) => `${sub.metric}: ${sub.label}`
+
+const profileGuidanceSummaries = computed(() => {
+  if (!selectedVuln.value || typeof selectedVuln.value !== 'object') return []
+  return activeFastwebSubmetrics.value
+    .filter(sub => sub?.triage_guidance?.summary_hint)
+    .map(sub => ({
+      id: sub.id,
+      source: formatSubmetricSource(sub),
+      metric: sub.metric,
+      label: sub.label,
+      text: sub.triage_guidance.summary_hint
+    }))
+})
+
+const pushUniqueGuidanceItem = (list, item) => {
+  const exists = list.some(
+    existing =>
+      existing.source === item.source &&
+      existing.relation === item.relation &&
+      existing.reason === item.reason
+  )
+  if (!exists) {
+    list.push(item)
+  }
+}
+
+const questionGuidanceMap = computed(() => {
+  const map = {}
+  if (!selectedVuln.value || typeof selectedVuln.value !== 'object') return map
+  const activeIds = new Set(activeTechnicalQuestions.value.map(q => q.id))
+  if (activeIds.size === 0) return map
+
+  for (const sub of activeFastwebSubmetrics.value) {
+    const qGuides = sub?.triage_guidance?.questions
+    if (!Array.isArray(qGuides)) continue
+    const source = formatSubmetricSource(sub)
+
+    for (const entry of qGuides) {
+      const qId = entry?.question_id
+      if (!qId || !activeIds.has(qId)) continue
+
+      if (!map[qId]) {
+        map[qId] = { verifies: [], warnings: [], byOption: {} }
+      }
+      const item = {
+        source,
+        relation: entry.relation || 'verify',
+        reason: entry.reason || ''
+      }
+
+      if (item.relation === 'already_considered') {
+        const optLabels = Array.isArray(entry.option_labels) ? entry.option_labels : []
+        if (optLabels.length > 0) {
+          for (const optLabel of optLabels) {
+            if (!map[qId].byOption[optLabel]) {
+              map[qId].byOption[optLabel] = []
+            }
+            pushUniqueGuidanceItem(map[qId].byOption[optLabel], item)
+          }
+        } else {
+          pushUniqueGuidanceItem(map[qId].warnings, item)
+        }
+      } else {
+        pushUniqueGuidanceItem(map[qId].verifies, item)
+      }
+    }
+  }
+  return map
+})
+
+const getOptionGuidance = (qId, optLabel) =>
+  questionGuidanceMap.value[qId]?.byOption?.[optLabel] || []
+
+const tab2RelevantSources = computed(() => {
+  const sources = new Set()
+  for (const g of Object.values(questionGuidanceMap.value)) {
+    for (const item of g.verifies) sources.add(item.source)
+    for (const item of g.warnings) sources.add(item.source)
+    for (const optList of Object.values(g.byOption)) {
+      for (const item of optList) sources.add(item.source)
+    }
+  }
+  return sources
+})
+
+const tab2GuidanceSummaries = computed(() =>
+  profileGuidanceSummaries.value.filter(s => tab2RelevantSources.value.has(s.source))
+)
+
+const countermeasureGuidanceMap = computed(() => {
+  const map = {}
+  if (!selectedVuln.value || typeof selectedVuln.value !== 'object') return map
+  const visibleIds = new Set(pertinentCountermeasures.value.map(cm => cm.id))
+  if (visibleIds.size === 0) return map
+
+  for (const sub of activeFastwebSubmetrics.value) {
+    const cmGuides = sub?.triage_guidance?.countermeasures
+    if (!Array.isArray(cmGuides)) continue
+    const source = formatSubmetricSource(sub)
+
+    for (const entry of cmGuides) {
+      const cmId = entry?.countermeasure_id
+      if (!cmId || !visibleIds.has(cmId)) continue
+
+      if (!map[cmId]) {
+        map[cmId] = { warnings: [], verifies: [], dominantRelation: 'verify' }
+      }
+      const item = {
+        source,
+        relation: entry.relation || 'verify',
+        reason: entry.reason || ''
+      }
+      if (item.relation === 'already_considered') {
+        pushUniqueGuidanceItem(map[cmId].warnings, item)
+        map[cmId].dominantRelation = 'already_considered'
+      } else {
+        pushUniqueGuidanceItem(map[cmId].verifies, item)
+      }
+    }
+  }
+  return map
+})
+
+const tab3RelevantSources = computed(() => {
+  const sources = new Set()
+  for (const g of Object.values(countermeasureGuidanceMap.value)) {
+    for (const item of g.warnings) sources.add(item.source)
+    for (const item of g.verifies) sources.add(item.source)
+  }
+  return sources
+})
+
+const tab3GuidanceSummaries = computed(() =>
+  profileGuidanceSummaries.value.filter(s => tab3RelevantSources.value.has(s.source))
+)
+
+const formatGuidanceSources = (items) => {
+  const unique = []
+  for (const item of items || []) {
+    if (item?.source && !unique.includes(item.source)) {
+      unique.push(item.source)
+    }
+  }
+  return unique.join(', ')
+}
+
+const formatGuidanceTooltip = (items) =>
+  (items || [])
+    .map(item => (item.reason ? `${item.source}: ${item.reason}` : item.source))
+    .join('\n')
 
 const baseMetricChangeMap = computed(() => {
   const map = {}
@@ -602,20 +804,20 @@ const modifiedTab1Metrics = computed(() =>
   tab1ProfileSummary.value.filter(m => m.modified)
 )
 
-// Select a CVSS Value macro-branch
+// Select a CVSS Value macro-branch (data-driven Fastweb default)
 const selectMacroValue = (metricKey, valKey) => {
   baseMetrics.value[metricKey] = valKey
-  const subList = groupedSubmetrics.value[metricKey]?.[valKey] || []
-  selectedSubmetrics.value[metricKey] = subList.length > 0 ? subList[0].id : ''
+  const defaultSub = getDefaultSubmetric(metricKey, valKey)
+  selectedSubmetrics.value[metricKey] = defaultSub ? defaultSub.id : ''
 }
 
-// Select a specific sub-metric option
+// Select a specific Fastweb sub-metric option
 const selectSubmetric = (metricKey, sub) => {
   baseMetrics.value[metricKey] = sub.cvss_value
   selectedSubmetrics.value[metricKey] = sub.id
 }
 
-// Sync submetrics when a vulnerability is selected
+// Sync submetrics when a vulnerability is selected (data-driven Fastweb default)
 const syncSubmetricsFromVector = (vectorStr) => {
   if (!vectorStr) return
   const parts = vectorStr.split('/')
@@ -623,8 +825,8 @@ const syncSubmetricsFromVector = (vectorStr) => {
     const [k, v] = p.split(':')
     if (baseMetrics.value[k] !== undefined) {
       baseMetrics.value[k] = v
-      const subList = groupedSubmetrics.value[k]?.[v] || []
-      selectedSubmetrics.value[k] = subList.length > 0 ? subList[0].id : ''
+      const defaultSub = getDefaultSubmetric(k, v)
+      selectedSubmetrics.value[k] = defaultSub ? defaultSub.id : ''
     }
   })
 }
@@ -638,7 +840,7 @@ const copyMeetingSummary = () => {
   const mitigationsText = r.applied_mitigations.length > 0
     ? r.applied_mitigations
         .map(m => {
-          const originTag = isAutoActiveFromTab2(m.countermeasure) ? ' (Attivata da Tab 2)' : ''
+          const originTag = isAutoActiveFromTab2(m.countermeasure) ? ' (Attivata da 2. Domande Triage Ingegneria)' : ''
           return `- **[${m.type}] ${m.countermeasure} — ${m.name}${originTag}**: ${m.effect} (${m.justification})`
         })
         .join('\n')
@@ -669,16 +871,16 @@ const copyMeetingSummary = () => {
       `- **Vettore Base di Catalogo**: \`${r.catalog_vector}\` (Score: **${r.catalog_score}** — ${r.catalog_severity_rating})`
     )
     vectorLineParts.push(
-      `- **Vettore Base Profilato (Tab 1)**: \`${r.original_vector}\` (Score: **${r.original_score}** — ${r.original_severity_rating} | Delta Tab 1: **${formatSignedDelta(r.profile_delta)}** | Modifiche: ${changesInline})`
+      `- **Vettore Base Profilato (1. Profilazione & CVSS)**: \`${r.original_vector}\` (Score: **${r.original_score}** — ${r.original_severity_rating} | Delta 1. Profilazione & CVSS: **${formatSignedDelta(r.profile_delta)}** | Modifiche: ${changesInline})`
     )
   } else {
     vectorLineParts.push(
-      `- **Vettore Base di Catalogo**: \`${r.catalog_vector}\` (Score: **${r.catalog_score}** — ${r.catalog_severity_rating}) — _Profilo base confermato invariato in Tab 1_`
+      `- **Vettore Base di Catalogo**: \`${r.catalog_vector}\` (Score: **${r.catalog_score}** — ${r.catalog_severity_rating}) — _Confermato invariato in 1. Profilazione & CVSS_`
     )
   }
   if (r.is_triage_aggravated) {
     vectorLineParts.push(
-      `- **Vettore con Aggravanti Triage (Tab 2)**: \`${r.aggravated_vector}\` (Score: **${r.aggravated_score}** — ${r.aggravated_severity_rating} | Delta Tab 2: **${formatSignedDelta(r.triage_aggravation_delta)}**)`
+      `- **Vettore con Aggravanti (2. Domande Triage Ingegneria)**: \`${r.aggravated_vector}\` (Score: **${r.aggravated_score}** — ${r.aggravated_severity_rating} | Delta 2. Domande Triage Ingegneria: **${formatSignedDelta(r.triage_aggravation_delta)}**)`
     )
   }
   const vectorLines = vectorLineParts.join('\n')
@@ -700,7 +902,7 @@ ${vectorLines}
 - **Priorità Remediation**: **${r.action_priority}**
 - **Guida Operativa Ingegneria**: ${r.action_guidance}
 
-#### Profilazione Operativa CVSS (Tab 1):
+#### Profilazione Operativa CVSS Fastweb (1. Profilazione & CVSS):
 ${profileLinesText}
 
 #### Domande di Triage & Chiarimenti con Ingegneria / Pentester:
@@ -719,6 +921,7 @@ watch(selectedVuln, (newVal) => {
   manualCMs.value = {}
   suppressedAutoCMs.value = {}
   triageAnswers.value = {}
+  expandedReferenceExamples.value = {}
   cmFilterType.value = 'ALL'
   showAllCountermeasures.value = false
   if (newVal && typeof newVal === 'object' && newVal.cvss_vector) {
@@ -762,7 +965,7 @@ onMounted(() => {
         <div v-if="currentRisk" class="flex items-center gap-3 bg-slate-800/90 border border-slate-700 px-4 py-2 rounded-xl shadow-inner">
           <div class="text-right border-r border-slate-700 pr-3">
             <div class="text-[9px] uppercase font-bold tracking-wider text-slate-400">
-              {{ currentRisk.is_profile_modified ? 'Catalogo → Tab 1' : 'Base CVSS' }}
+              {{ currentRisk.is_profile_modified ? 'Catalogo → 1. Profilazione & CVSS' : 'Base CVSS' }}
             </div>
             <div class="text-sm font-bold font-mono text-slate-300">
               <template v-if="currentRisk.is_profile_modified">
@@ -893,9 +1096,9 @@ onMounted(() => {
           <!-- Grouped Submetrics Selector Grid -->
           <div v-if="selectedVuln && typeof selectedVuln === 'object'" class="bg-slate-800/60 border border-slate-700 rounded-2xl p-5 shadow-sm space-y-4">
             <div>
-              <h3 class="text-base font-bold text-white">Declinazione Operativa dei Parametri CVSS</h3>
+              <h3 class="text-base font-bold text-white">Declinazione Operativa CVSS Fastweb</h3>
               <p class="text-xs text-slate-400 mt-0.5">
-                Seleziona prima la branca CVSS (es. <em>Network</em> o <em>Adjacent</em>) e poi clicca sulla situazione architetturale reale. Il calcolo rimarrà rigorosamente aderente al CVSS.
+                Seleziona prima la branca CVSS 3.1 (es. <em>Network</em> o <em>Adjacent</em>) e poi la label ufficiale CVSS Fastweb / ServiceNow. Gli esempi operativi di riferimento restano di sola consultazione e non alterano il calcolo.
               </p>
             </div>
 
@@ -937,7 +1140,7 @@ onMounted(() => {
                     </button>
                   </div>
 
-                  <!-- Level 2: Clickable Operational Sub-options for the Active Branch -->
+                  <!-- Level 2: Clickable Official CVSS Fastweb Labels for the Active Branch -->
                   <div class="space-y-1.5">
                     <div 
                       v-for="sub in (groupedSubmetrics[mKey]?.[baseMetrics[mKey]] || [])" 
@@ -945,7 +1148,7 @@ onMounted(() => {
                       @click="selectSubmetric(mKey, sub)"
                       class="p-2.5 rounded-lg border transition-all cursor-pointer flex items-start justify-between gap-2"
                       :class="[
-                        selectedSubmetrics[mKey] === sub.id 
+                        activeSubmetricByMetric[mKey]?.id === sub.id 
                           ? 'bg-blue-950/80 border-blue-500 ring-1 ring-blue-500/50 text-white' 
                           : 'bg-slate-800/40 border-slate-800 hover:bg-slate-800/80 text-slate-300'
                       ]"
@@ -953,10 +1156,56 @@ onMounted(() => {
                       <div class="flex-1">
                         <div class="text-xs font-bold leading-tight flex items-center gap-1.5">
                           <span>{{ sub.label }}</span>
-                          <span v-if="selectedSubmetrics[mKey] === sub.id" class="text-blue-400 font-bold text-[11px]">✓</span>
+                          <span v-if="activeSubmetricByMetric[mKey]?.id === sub.id" class="text-blue-400 font-bold text-[11px]">✓</span>
                         </div>
                         <div class="text-[10px] text-slate-400 mt-1 leading-snug">{{ sub.description }}</div>
                       </div>
+                    </div>
+                  </div>
+
+                  <!-- Domain Note Box for Active Fastweb Submetric -->
+                  <div
+                    v-if="activeSubmetricByMetric[mKey]?.domain_note"
+                    class="mt-2.5 p-2.5 rounded-lg bg-amber-950/35 border border-amber-800/50 flex items-start gap-2"
+                  >
+                    <span class="text-amber-400 text-xs shrink-0">⚠️</span>
+                    <p class="text-[10px] text-amber-200/90 leading-relaxed">
+                      {{ activeSubmetricByMetric[mKey].domain_note }}
+                    </p>
+                  </div>
+
+                  <!-- Expandable Read-Only Reference Examples Drawer -->
+                  <div
+                    v-if="(groupedReferenceExamples[mKey]?.[baseMetrics[mKey]] || []).length > 0"
+                    class="mt-2.5 pt-2 border-t border-slate-800/80"
+                  >
+                    <button
+                      type="button"
+                      @click="toggleReferenceExamples(mKey)"
+                      :aria-expanded="Boolean(expandedReferenceExamples[mKey])"
+                      class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/60 hover:bg-slate-950 border border-slate-800 text-[11px] font-semibold text-slate-400 hover:text-slate-200 transition-all cursor-pointer"
+                    >
+                      <span>Esempi operativi di riferimento ({{ groupedReferenceExamples[mKey][baseMetrics[mKey]].length }})</span>
+                      <span class="font-mono text-[10px]">{{ expandedReferenceExamples[mKey] ? '−' : '+' }}</span>
+                    </button>
+
+                    <div
+                      v-if="expandedReferenceExamples[mKey]"
+                      class="mt-2 p-2.5 rounded-lg bg-slate-950/50 border border-dashed border-slate-700/80 space-y-2"
+                    >
+                      <div class="text-[10px] text-slate-400 italic">
+                        Solo consultazione: aiuta a verificare la coerenza tra la label Fastweb/ServiceNow e il contesto reale.
+                      </div>
+                      <ul class="space-y-1.5">
+                        <li
+                          v-for="ex in groupedReferenceExamples[mKey][baseMetrics[mKey]]"
+                          :key="ex.id"
+                          class="p-2 rounded bg-slate-900/60 border border-slate-800/70"
+                        >
+                          <div class="text-[11px] font-semibold text-slate-300">{{ ex.label }}</div>
+                          <div class="text-[10px] text-slate-500 mt-0.5 leading-snug">{{ ex.description }}</div>
+                        </li>
+                      </ul>
                     </div>
                   </div>
                 </div>
@@ -1010,6 +1259,34 @@ onMounted(() => {
               </div>
             </div>
 
+            <!-- Compact Advisory Box: Hints from 1. Profilazione & CVSS -->
+            <div
+              v-if="tab2GuidanceSummaries.length > 0"
+              class="mb-4 p-3.5 rounded-xl bg-indigo-950/35 border border-indigo-800/60 space-y-2"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="text-xs font-bold text-indigo-200 flex items-center gap-1.5">
+                  <span>🧭</span>
+                  <span>Spunti da 1. Profilazione & CVSS</span>
+                </div>
+                <span class="text-[10px] text-indigo-300/80">
+                  Solo supporto decisionale: nessuna risposta viene selezionata automaticamente
+                </span>
+              </div>
+              <ul class="space-y-1">
+                <li
+                  v-for="item in tab2GuidanceSummaries"
+                  :key="item.id"
+                  class="text-[11px] text-slate-300 leading-snug flex items-start gap-2"
+                >
+                  <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800/80 shrink-0">
+                    {{ item.source }}
+                  </span>
+                  <span>{{ item.text }}</span>
+                </li>
+              </ul>
+            </div>
+
             <!-- Technical Questions List -->
             <div class="space-y-5 mt-4">
               <div 
@@ -1020,7 +1297,23 @@ onMounted(() => {
                 <!-- Title & Question to Ask -->
                 <div class="border-b border-slate-800 pb-2.5">
                   <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 mb-1">
-                    <span class="font-mono font-bold text-blue-400">Punto di Confronto #{{ qIdx + 1 }}</span>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-mono font-bold text-blue-400">Punto di Confronto #{{ qIdx + 1 }}</span>
+                      <span
+                        v-if="questionGuidanceMap[q.id]?.verifies?.length"
+                        :title="formatGuidanceTooltip(questionGuidanceMap[q.id].verifies)"
+                        class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-950 text-sky-300 border border-sky-800"
+                      >
+                        {{ verifyHintLabel }} · {{ formatGuidanceSources(questionGuidanceMap[q.id].verifies) }}
+                      </span>
+                      <span
+                        v-if="questionGuidanceMap[q.id]?.warnings?.length"
+                        :title="formatGuidanceTooltip(questionGuidanceMap[q.id].warnings)"
+                        class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-800"
+                      >
+                        {{ overlapWarningLabel }} · {{ formatGuidanceSources(questionGuidanceMap[q.id].warnings) }}
+                      </span>
+                    </div>
                     <div class="flex items-center gap-2">
                       <span class="font-semibold text-slate-300">{{ q.title }}</span>
                       <button
@@ -1032,6 +1325,30 @@ onMounted(() => {
                         Azzera risposta
                       </button>
                     </div>
+                  </div>
+                  <div
+                    v-if="questionGuidanceMap[q.id]?.verifies?.length"
+                    class="mb-2 space-y-1"
+                  >
+                    <p
+                      v-for="(vItem, vIdx) in questionGuidanceMap[q.id].verifies"
+                      :key="`${q.id}-v-${vIdx}`"
+                      class="text-[10px] text-sky-300/90 leading-snug"
+                    >
+                      <strong class="font-mono">{{ vItem.source }}</strong> — {{ vItem.reason }}
+                    </p>
+                  </div>
+                  <div
+                    v-if="questionGuidanceMap[q.id]?.warnings?.length"
+                    class="mb-2 space-y-1"
+                  >
+                    <p
+                      v-for="(wItem, wIdx) in questionGuidanceMap[q.id].warnings"
+                      :key="`${q.id}-w-${wIdx}`"
+                      class="text-[10px] text-amber-300/90 leading-snug"
+                    >
+                      <strong class="font-mono">{{ wItem.source }}</strong> — {{ wItem.reason }}
+                    </p>
                   </div>
                   <div class="text-sm font-bold text-white bg-slate-950/70 p-3 rounded-lg border border-slate-800/80 flex items-start gap-2.5">
                     <span class="text-blue-400 text-base">💬</span>
@@ -1081,6 +1398,22 @@ onMounted(() => {
                           </span>
                         </div>
                         <p class="text-[10px] text-slate-400 leading-snug">{{ opt.details }}</p>
+                        <div
+                          v-if="getOptionGuidance(q.id, opt.label).length > 0"
+                          :title="formatGuidanceTooltip(getOptionGuidance(q.id, opt.label))"
+                          class="mt-2 p-1.5 rounded bg-amber-950/40 border border-amber-800/60 space-y-0.5"
+                        >
+                          <div class="text-[9px] font-bold text-amber-300 leading-tight">
+                            {{ overlapWarningLabel }}
+                          </div>
+                          <div
+                            v-for="(oItem, oIdx) in getOptionGuidance(q.id, opt.label)"
+                            :key="`${q.id}-${opt.label}-${oIdx}`"
+                            class="text-[9px] text-amber-200/85 leading-snug"
+                          >
+                            <strong class="font-mono">{{ oItem.source }}</strong>: {{ oItem.reason }}
+                          </div>
+                        </div>
                         <div
                           v-if="opt.linked_countermeasures?.length || formatTriageModifiedMetrics(opt).length"
                           class="flex flex-wrap gap-1 mt-2"
@@ -1186,6 +1519,34 @@ onMounted(() => {
               </div>
             </div>
 
+            <!-- Compact Advisory Box: Hints from 1. Profilazione & CVSS -->
+            <div
+              v-if="tab3GuidanceSummaries.length > 0"
+              class="mb-4 p-3.5 rounded-xl bg-indigo-950/35 border border-indigo-800/60 space-y-2"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="text-xs font-bold text-indigo-200 flex items-center gap-1.5">
+                  <span>🧭</span>
+                  <span>Spunti da 1. Profilazione & CVSS</span>
+                </div>
+                <span class="text-[10px] text-indigo-300/80">
+                  Avvisi informativi e non bloccanti: le checkbox restano sempre modificabili manualmente
+                </span>
+              </div>
+              <ul class="space-y-1">
+                <li
+                  v-for="item in tab3GuidanceSummaries"
+                  :key="item.id"
+                  class="text-[11px] text-slate-300 leading-snug flex items-start gap-2"
+                >
+                  <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800/80 shrink-0">
+                    {{ item.source }}
+                  </span>
+                  <span>{{ item.text }}</span>
+                </li>
+              </ul>
+            </div>
+
             <!-- Zero State if no pertinent countermeasure -->
             <div v-if="pertinentCountermeasures.length === 0" class="p-8 text-center bg-slate-900/60 rounded-xl border border-slate-800 text-slate-400 text-xs">
               Nessuna contromisura tecnica specifica a catalogo per questa tipologia di vulnerabilità.
@@ -1216,13 +1577,27 @@ onMounted(() => {
                       v-if="isAutoActiveFromTab2(cm.id)"
                       class="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-800"
                     >
-                      Attivata da Tab 2
+                      Attivata da 2. Domande Triage Ingegneria
                     </span>
                     <span
                       v-else-if="manualCMs[cm.id] && !matchedCountermeasureIds.has(cm.id)"
                       class="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-800"
                     >
                       Aggiunta manualmente
+                    </span>
+                    <span
+                      v-if="countermeasureGuidanceMap[cm.id]?.dominantRelation === 'already_considered'"
+                      :title="formatGuidanceTooltip(countermeasureGuidanceMap[cm.id].warnings)"
+                      class="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-800"
+                    >
+                      {{ overlapWarningLabel }} · {{ formatGuidanceSources(countermeasureGuidanceMap[cm.id].warnings) }}
+                    </span>
+                    <span
+                      v-else-if="countermeasureGuidanceMap[cm.id]?.verifies?.length"
+                      :title="formatGuidanceTooltip(countermeasureGuidanceMap[cm.id].verifies)"
+                      class="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-sky-950 text-sky-300 border border-sky-800"
+                    >
+                      {{ verifyHintLabel }} · {{ formatGuidanceSources(countermeasureGuidanceMap[cm.id].verifies) }}
                     </span>
                     <span class="text-[10px] text-slate-500 font-mono">{{ cm.category }}</span>
                   </div>
@@ -1239,6 +1614,31 @@ onMounted(() => {
                   </p>
 
                   <p class="text-xs text-slate-400 mt-1 leading-relaxed">{{ cm.description }}</p>
+
+                  <div
+                    v-if="countermeasureGuidanceMap[cm.id]?.warnings?.length"
+                    class="mt-2 p-2 rounded-lg bg-amber-950/30 border border-amber-800/50 space-y-0.5"
+                  >
+                    <p
+                      v-for="(wItem, wIdx) in countermeasureGuidanceMap[cm.id].warnings"
+                      :key="`${cm.id}-cw-${wIdx}`"
+                      class="text-[10px] text-amber-200/90 leading-snug"
+                    >
+                      <strong class="font-mono">{{ wItem.source }}</strong>: {{ wItem.reason }}
+                    </p>
+                  </div>
+                  <div
+                    v-if="countermeasureGuidanceMap[cm.id]?.verifies?.length"
+                    class="mt-2 p-2 rounded-lg bg-sky-950/30 border border-sky-800/50 space-y-0.5"
+                  >
+                    <p
+                      v-for="(vItem, vIdx) in countermeasureGuidanceMap[cm.id].verifies"
+                      :key="`${cm.id}-cv-${vIdx}`"
+                      class="text-[10px] text-sky-200/90 leading-snug"
+                    >
+                      <strong class="font-mono">{{ vItem.source }}</strong>: {{ vItem.reason }}
+                    </p>
+                  </div>
 
                   <div v-if="cm.technical_specification" class="mt-2 text-[10px] text-slate-500 bg-slate-950/70 p-2 rounded-lg border border-slate-800/80 font-mono">
                     {{ cm.technical_specification }}
@@ -1272,7 +1672,7 @@ onMounted(() => {
         <!-- TAB 4: Sintesi & Contextualized Severity -->
         <div v-show="activeTab === 4" class="space-y-6">
           <div v-if="!currentRisk" class="text-center py-20 text-slate-400">
-            Seleziona una vulnerabilità al Tab 1 per visualizzare la severità contestualizzata.
+            Seleziona una vulnerabilità in 1. Profilazione & CVSS per visualizzare la severità contestualizzata.
           </div>
 
           <div v-else class="space-y-6">
@@ -1324,7 +1724,7 @@ onMounted(() => {
                   <div class="grid grid-cols-3 gap-3 pt-1">
                     <div class="p-3 bg-slate-950/80 rounded-xl border border-slate-800">
                       <div class="text-[9px] font-bold text-slate-500 uppercase tracking-wider">
-                        {{ currentRisk.is_profile_modified ? 'Base CVSS (Catalogo → Tab 1)' : 'Base CVSS (Catalogo)' }}
+                        {{ currentRisk.is_profile_modified ? 'Base CVSS (Catalogo → 1. Profilazione & CVSS)' : 'Base CVSS (Catalogo)' }}
                       </div>
                       <div class="text-lg font-bold font-mono text-slate-300 mt-0.5">
                         <template v-if="currentRisk.is_profile_modified">
@@ -1336,10 +1736,10 @@ onMounted(() => {
                       </div>
                       <div class="text-[10px] text-slate-500">
                         <template v-if="currentRisk.is_profile_modified">
-                          Delta Tab 1: {{ formatSignedDelta(currentRisk.profile_delta) }}
+                          Delta 1. Profilazione & CVSS: {{ formatSignedDelta(currentRisk.profile_delta) }}
                         </template>
                         <template v-else>
-                          Confermato in Tab 1
+                          Confermato in 1. Profilazione & CVSS
                         </template>
                       </div>
                     </div>
@@ -1396,7 +1796,7 @@ onMounted(() => {
                           v-if="!currentRisk.is_profile_modified"
                           class="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800"
                         >
-                          Confermato invariato in Tab 1
+                          Confermato invariato in 1. Profilazione & CVSS
                         </span>
                       </div>
                     </div>
@@ -1408,7 +1808,7 @@ onMounted(() => {
                     class="p-2.5 bg-slate-950 rounded-xl border border-amber-800/60 space-y-2"
                   >
                     <div class="flex flex-wrap items-center justify-between gap-2">
-                      <div class="text-[9px] font-bold uppercase text-amber-400">Vettore Base Profilato (Tab 1)</div>
+                      <div class="text-[9px] font-bold uppercase text-amber-400">Vettore Base Profilato (1. Profilazione & CVSS)</div>
                       <div class="flex items-center gap-1.5">
                         <span class="text-[10px] font-mono text-slate-300">
                           Score: {{ currentRisk.original_score }}
@@ -1417,7 +1817,7 @@ onMounted(() => {
                           class="text-[9px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700"
                           :class="deltaColorClass(currentRisk.profile_delta)"
                         >
-                          Delta Tab 1: {{ formatSignedDelta(currentRisk.profile_delta) }}
+                          Delta 1. Profilazione & CVSS: {{ formatSignedDelta(currentRisk.profile_delta) }}
                         </span>
                       </div>
                     </div>
@@ -1438,7 +1838,7 @@ onMounted(() => {
                     class="p-2.5 bg-slate-950 rounded-xl border border-red-800/60 space-y-1.5"
                   >
                     <div class="flex flex-wrap items-center justify-between gap-2">
-                      <div class="text-[9px] font-bold uppercase text-red-400">Vettore con Aggravanti (Tab 2)</div>
+                      <div class="text-[9px] font-bold uppercase text-red-400">Vettore con Aggravanti (2. Domande Triage Ingegneria)</div>
                       <div class="flex items-center gap-1.5">
                         <span class="text-[10px] font-mono text-slate-300">
                           Score: {{ currentRisk.aggravated_score }}
@@ -1446,7 +1846,7 @@ onMounted(() => {
                         <span
                           class="text-[9px] font-mono font-bold px-2 py-0.5 rounded-full bg-red-950/80 border border-red-800 text-red-300"
                         >
-                          Delta Tab 2: {{ formatSignedDelta(currentRisk.triage_aggravation_delta) }}
+                          Delta 2. Domande Triage Ingegneria: {{ formatSignedDelta(currentRisk.triage_aggravation_delta) }}
                         </span>
                       </div>
                     </div>
@@ -1456,6 +1856,29 @@ onMounted(() => {
                   <div class="p-2.5 bg-slate-950 rounded-xl border border-slate-800">
                     <div class="text-[9px] font-bold uppercase text-blue-400">Vettore Ambientale Modificato</div>
                     <code class="text-xs font-mono text-blue-300 break-all">{{ currentRisk.modified_vector }}</code>
+                  </div>
+
+                  <!-- All 8 Official CVSS Fastweb Labels -->
+                  <div class="p-2.5 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
+                    <div class="text-[9px] font-bold uppercase text-slate-400">
+                      Profilazione CVSS Fastweb (1. Profilazione & CVSS)
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      <div
+                        v-for="m in tab1ProfileSummary"
+                        :key="`summary-${m.code}`"
+                        class="px-2 py-1.5 rounded-lg border text-[10px] flex items-center justify-between gap-2"
+                        :class="m.modified ? 'bg-amber-950/40 border-amber-800/60 text-amber-200' : 'bg-slate-900/70 border-slate-800 text-slate-300'"
+                      >
+                        <div class="min-w-0 truncate">
+                          <span class="font-mono font-bold text-blue-400 mr-1">{{ m.code }}</span>
+                          <span class="font-semibold">{{ m.sublabel }}</span>
+                        </div>
+                        <span class="font-mono text-[9px] shrink-0 text-slate-400">
+                          {{ m.modified ? `${m.from}→${m.value}` : m.value }}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -1482,7 +1905,7 @@ onMounted(() => {
                             v-if="isAutoActiveFromTab2(m.countermeasure)"
                             class="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-800"
                           >
-                            Attivata da Tab 2
+                            Attivata da 2. Domande Triage Ingegneria
                           </span>
                         </div>
                         <span class="text-[10px] font-mono text-emerald-400">{{ m.effect }}</span>
@@ -1532,7 +1955,7 @@ onMounted(() => {
                 </div>
 
                 <div v-else class="text-xs text-slate-500 italic p-6 text-center bg-slate-950/40 rounded-xl border border-slate-800">
-                  Nessuna domanda di triage annotata. Vai al Tab 2 per consultare le domande specifiche per {{ activeFamilyName }}.
+                  Nessuna domanda di triage annotata. Vai a 2. Domande Triage Ingegneria per consultare le domande specifiche per {{ activeFamilyName }}.
                 </div>
               </div>
 
