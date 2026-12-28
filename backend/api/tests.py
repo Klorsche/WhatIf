@@ -305,7 +305,8 @@ class DataIntegrityTests(SimpleTestCase):
             for r in raw_records
             if is_valid_cvss3_vector(r.get("cvss_vector"))
         ]
-        self.assertEqual(len(valid_cleaned), 275)
+        # 275 baseline valid records + 9 newly added ServiceNow 2026 export records = 284
+        self.assertEqual(len(valid_cleaned), 284)
         for rec in valid_cleaned:
             self.assertNotEqual(len(rec.get("cwe_id", "")), 32)
             for field in ("id", "threat", "mitigation_description"):
@@ -320,21 +321,38 @@ class DataIntegrityTests(SimpleTestCase):
                 )
 
     def test_catalog_recovery_counts_cloud_baselines_and_zero_mojibake(self):
-        """TC-DATA-06: Verify catalog recovery source counts, Cloud/Cat. D baselines, zero mojibake, and Tab 1 placeholders."""
+        """TC-DATA-06: Verify catalog recovery/2026 source counts, official ServiceNow CWE merge, Cloud/Cat. D baselines, zero mojibake, and Tab 1 placeholders."""
         with (DATA_DIR / "sn_vul_app_vul_entry_cleaned.json").open("r", encoding="utf-8") as f:
-            raw_records = json.load(f).get("records", [])
+            payload = json.load(f)
+            raw_records = payload.get("records", [])
 
-        self.assertEqual(len(raw_records), 284)
+        # 284 historical records + 9 net-new 2026 ServiceNow export records = 293
+        self.assertEqual(len(raw_records), 293)
 
         source_counts = Counter(r.get("cvss_vector_source") for r in raw_records)
         self.assertEqual(source_counts["servicenow_native"], 185)
         self.assertEqual(source_counts["servicenow_normalized"], 82)
         self.assertEqual(source_counts["servicenow_truncated_reconstructed"], 2)
         self.assertEqual(source_counts["po_approved_baseline"], 6)
+        self.assertEqual(source_counts["servicenow_export_2026"], 9)
         self.assertEqual(source_counts["servicenow_unscorable"], 9)
 
+        official_cwe_records = [r for r in raw_records if r.get("cwe_source") == "servicenow_official"]
+        analyst_cwe_records = [r for r in raw_records if r.get("cwe_source") == "analyst_proposed"]
+        self.assertEqual(len(official_cwe_records), 173)
+        self.assertEqual(len(analyst_cwe_records), 120)
+        for rec in official_cwe_records + analyst_cwe_records:
+            self.assertTrue(_is_valid_cwe(rec.get("cwe_id")), f"Invalid CWE on {rec.get('id')}: {rec.get('cwe_id')}")
+
+        meta = payload.get("metadata", {})
+        self.assertEqual(meta.get("official_cwe_records_total"), 173)
+        self.assertEqual(meta.get("analyst_proposed_cwe_records"), 120)
+        self.assertEqual(meta.get("missing_cwe_records_scorable"), 0)
+
         valid_raw = [r for r in raw_records if is_valid_cvss3_vector(r.get("cvss_vector"))]
-        self.assertEqual(len(valid_raw), 275)
+        self.assertEqual(len(valid_raw), 284)
+        for rec in valid_raw:
+            self.assertTrue(_is_valid_cwe(rec.get("cwe_id")), f"Missing/invalid CWE on scorable record {rec.get('id')}")
 
         cloud_records = [r for r in raw_records if r.get("cvss_vector_source") == "po_approved_baseline"]
         self.assertEqual(len(cloud_records), 6)
@@ -355,7 +373,7 @@ class DataIntegrityTests(SimpleTestCase):
 
         mojibake_re = re.compile(r"(?:â€|Ã|\u00c2|\uFFFD)")
         cleaned_records = [clean_vulnerability_record(r) for r in valid_raw]
-        self.assertEqual(len(cleaned_records), 275)
+        self.assertEqual(len(cleaned_records), 284)
         for rec in cleaned_records:
             for field in (
                 "id",
@@ -435,6 +453,9 @@ class DataIntegrityTests(SimpleTestCase):
             self.assertIsNone(resolve_vulnerability_record(empty_query, cleaned_catalog))
 
         keys_dash = get_servicenow_roundtrip_keys(by_raw_dash)
+        self.assertEqual(by_raw_dash["cwe_id"], "CWE-444")
+        self.assertEqual(by_raw_dash["cwe_source"], "servicenow_official")
+        self.assertEqual(len(keys_dash["cwe_sys_id"]), 32)
         self.assertEqual(keys_dash["sys_id"], "5a64fb76c3ee2a10592fd32f05013173")
         self.assertEqual(
             keys_dash["source_id_raw"],
@@ -1500,16 +1521,17 @@ class ApiEndpointTests(SimpleTestCase):
         self.client = APIClient()
 
     def test_get_data_filters_malformed_vectors_and_hex_cwes(self):
-        """TC-API-01: GET /api/data/ returns 275 valid cleaned vulnerabilities and 16 countermeasures."""
+        """TC-API-01: GET /api/data/ returns 284 valid cleaned vulnerabilities (275 baseline + 9 export 2026) and 16 countermeasures."""
         resp = self.client.get("/api/data/")
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
 
         vulns = body["vulnerabilities"]
-        self.assertEqual(len(vulns), 275)
+        self.assertEqual(len(vulns), 284)
         for v in vulns:
             self.assertTrue(is_valid_cvss3_vector(v["cvss_vector"]))
-            self.assertFalse(len(v["cwe_id"]) == 32)
+            self.assertTrue(_is_valid_cwe(v["cwe_id"]), f"Expected valid CWE-xxx on {v.get('id')}, got {v.get('cwe_id')!r}")
+            self.assertIn(v.get("cwe_source"), ("servicenow_official", "analyst_proposed"))
             self.assertNotIn("&#39;", v.get("threat", ""))
             self.assertNotIn("<p>", v.get("threat", ""))
             self.assertNotIn("<br", v.get("threat", ""))
@@ -1620,7 +1642,7 @@ class ApiEndpointTests(SimpleTestCase):
         data_resp = self.client.get("/api/data/")
         self.assertEqual(data_resp.status_code, 200)
         vulns = data_resp.json()["vulnerabilities"]
-        self.assertEqual(len(vulns), 275)
+        self.assertEqual(len(vulns), 284)
         for v in vulns:
             self.assertIsInstance(v.get("catalog_base_score"), float)
             self.assertEqual(
@@ -1995,8 +2017,8 @@ class MatchingContractTests(SimpleTestCase):
         )
 
     def test_recovered_and_cloud_countermeasure_matching_with_excludes(self):
-        """TC-MATCH-05: Verify matching of recovered/Cloud records, exclude_keywords for CTRL-MFA, and Tab 2 routing."""
-        self.assertEqual(len(self.vulns_by_id), 275)
+        """TC-MATCH-05: Verify matching of recovered/Cloud/2026 records, exclude_keywords for CTRL-MFA, and Tab 2 routing."""
+        self.assertEqual(len(self.vulns_by_id), 284)
 
         mfa_brute = _match_countermeasures(
             self.vulns_by_id["Multi-Factor Authentication Brute-Forcing"], self.countermeasures
@@ -2207,3 +2229,100 @@ class FrontendContractTests(SimpleTestCase):
             re.search(r"\bTab\s+[1-4]\b", source_without_comments, re.IGNORECASE),
             "Visible template/script strings must use real Tab titles instead of 'Tab 1..4'",
         )
+
+    def test_frontend_app_vue_idea10_cwe_search_and_calculate_debounce(self):
+        """TC-UI-11: Static check on frontend/src/App.vue for IDEA-10 CWE search, dropdown badge, /api/calculate/ debounce, hygiene, and real catalog CWE-89/CWE-79 coverage."""
+        app_vue = BASE_DIR.parent / "frontend" / "src" / "App.vue"
+        if app_vue.exists():
+            source = app_vue.read_text(encoding="utf-8")
+
+            # 1. CWE helper and searchVuln matching with numeric parsing & isValidCweCode guard
+            self.assertIn("const isValidCweCode = (cwe) => typeof cwe === 'string' && /^CWE-\\d+$/i.test(cwe.trim())", source)
+            search_match = re.search(
+                r"const searchVuln = \(event\) => \{(?P<body>.*?)\n\}\n",
+                source,
+                flags=re.DOTALL,
+            )
+            self.assertIsNotNone(search_match, "searchVuln function not found in frontend/src/App.vue")
+            search_body = search_match.group("body")
+            for token in (
+                "isValidCweCode(vuln.cwe_id)",
+                "/^(?:cwe[\\s-]?)?(\\d+)$/",
+                "cwe-${cweMatch[1]}",
+                "cweExact",
+                "cwePartial",
+            ):
+                self.assertIn(token, search_body)
+
+            # 2. CWE badge in AutoComplete dropdown (#option)
+            option_match = re.search(
+                r'<template #option="\{ option \}">(?P<body>.*?)</template>',
+                source,
+                flags=re.DOTALL,
+            )
+            self.assertIsNotNone(option_match, "AutoComplete #option template not found in frontend/src/App.vue")
+            option_body = option_match.group("body")
+            self.assertIn("isValidCweCode(option.cwe_id)", option_body)
+            self.assertIn("{{ option.cwe_id }}", option_body)
+
+            # 3. Debounce on calculationSignature & lifecycle cleanup
+            for token in (
+                "let calcDebounceTimer = null",
+                "const cancelPendingCalc = () =>",
+                "clearTimeout(calcDebounceTimer)",
+                "calcDebounceTimer = setTimeout(",
+                "onBeforeUnmount(cancelPendingCalc)",
+            ):
+                self.assertIn(token, source)
+
+            sig_watch_match = re.search(
+                r"watch\(calculationSignature,\s*\(newSig\)\s*=>\s*\{(?P<body>.*?)\n\}\)",
+                source,
+                flags=re.DOTALL,
+            )
+            self.assertIsNotNone(sig_watch_match, "watch(calculationSignature, ...) not found in frontend/src/App.vue")
+            sig_watch_body = sig_watch_match.group("body")
+            self.assertIn("cancelPendingCalc()", sig_watch_body)
+            self.assertIn("calcDebounceTimer = setTimeout(", sig_watch_body)
+            self.assertIn("calculateRisk()", sig_watch_body)
+
+            # 4. Zero regressions on static hygiene constraints
+            for forbidden in (
+                "v-html",
+                "CTRL-",
+                "FW_",
+                "Riduzione",
+                "doppi sconti",
+                "doppio sconto",
+                "currentRisk.technical_answers",
+            ):
+                self.assertNotIn(forbidden, source)
+            self.assertIsNone(re.search(r"doppi[oa]\s+scont[io]", source, re.IGNORECASE))
+
+        # 5. Real catalog coverage: sn_vul_app_vul_entry_cleaned.json must serve valid CWE-89 and CWE-79 records
+        with (DATA_DIR / "sn_vul_app_vul_entry_cleaned.json").open("r", encoding="utf-8") as f:
+            raw_records = json.load(f).get("records", [])
+
+        valid_cleaned = [
+            clean_vulnerability_record(r)
+            for r in raw_records
+            if is_valid_cvss3_vector(r.get("cvss_vector"))
+        ]
+        valid_cwes = {
+            rec.get("cwe_id", "").strip().upper()
+            for rec in valid_cleaned
+            if isinstance(rec.get("cwe_id"), str) and re.match(r"^CWE-\d+$", rec.get("cwe_id", "").strip(), re.IGNORECASE)
+        }
+        self.assertIn(
+            "CWE-89",
+            valid_cwes,
+            f"Real catalog sn_vul_app_vul_entry_cleaned.json has no valid CWE-89 vulnerability (found valid CWEs: {sorted(valid_cwes)})",
+        )
+        self.assertIn(
+            "CWE-79",
+            valid_cwes,
+            f"Real catalog sn_vul_app_vul_entry_cleaned.json has no valid CWE-79 vulnerability (found valid CWEs: {sorted(valid_cwes)})",
+        )
+
+        if not app_vue.exists():
+            self.skipTest("frontend/src/App.vue not mounted inside backend container")

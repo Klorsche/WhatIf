@@ -88,6 +88,20 @@ Le fondamenta del tool garantiscono valutazioni trasparenti, difendibili e pront
 
 ---
 
+## `IDEA-10` — Ricerca per Codice `CWE-xxx` in `1. Profilazione & CVSS` *(Validata)*
+
+### Cosa è stato migliorato (in parole semplici)
+- **Ricerca diretta per codice CWE**: nella barra di ricerca di **`1. Profilazione & CVSS`** ora puoi digitare direttamente un codice CWE preso da un report di pentest o da ServiceNow (es. `CWE-89`, `CWE-79` oppure anche solo il numero `89`).
+- **Riconoscimento immediato nei risultati**: accanto alle voci trovate nel menu a tendina vedi subito il badge **`CWE-...`**, così scegli al volo la vulnerabilità corretta anche senza ricordarne il titolo esatto.
+- **Click rapidi più fluidi**: i click veloci sui controlli dell'interfaccia rispondono ora in modo fluido e senza rallentamenti durante il triage.
+
+### Come provarlo subito
+1. Vai al Tab **`1. Profilazione & CVSS`**.
+2. Nella barra di ricerca digita **`CWE-89`** (oppure **`CWE-79`** o solo **`89`**).
+3. Nel menu a tendina vedrai comparire le vulnerabilità corrispondenti con il badge **`CWE-...`** ben visibile accanto al titolo.
+
+---
+
 ## Prossimi passi in roadmap *(non ancora attivi)*
 
 Tra le idee già censite nel backlog (non ancora rilasciate in questa versione) ci sono:

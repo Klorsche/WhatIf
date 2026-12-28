@@ -406,7 +406,10 @@
         "residual_risk_handling": "Revoca immediata della chiave per neutralizzare dump esfiltrati",
         "attack_surface_reduction": "Eliminazione del rischio di data leak da dismissione hardware"
       },
-      "control_differentiation_note": "Preventive: Impedisce matematicamente la lettura dei dati memorizzati su dischi, backup, snapshot o Object Storage con policy KMS dedicata a chiunque sia privo della chiave crittografica; non mitiga invece vulnerabilità di SQL Injection in cui le query vengono eseguite tramite il motore DB autenticato."
+      "control_differentiation_note": "Preventive: Impedisce matematicamente la lettura dei dati memorizzati su dischi, backup, snapshot o Object Storage con policy KMS dedicata a chiunque sia privo della chiave crittografica; non mitiga invece vulnerabilità di SQL Injection in cui le query vengono eseguite tramite il motore DB autenticato.",
+      "exclude_keywords": [
+        "unmasked password"
+      ]
     },
     {
       "id": "CTRL-ENC-TRANSIT",

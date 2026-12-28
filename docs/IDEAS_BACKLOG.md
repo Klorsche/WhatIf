@@ -50,7 +50,7 @@
 | `IDEA-07` | **Bonifica Catalogo Vulnerabilità**: recupero record Cloud e vettori senza prefisso `CVSS:3.0/` + Round-Trip ServiceNow | `P1` | — | `Validata` | Basso |
 | `IDEA-08` | **Tracciabilità Completa nel Verbale**: vettore catalogo originario + sotto-label CVSS scelte in Tab 1 | `P2` | — | `Validata` | Basso |
 | `IDEA-09` | **Espansione Famiglie Domande Triage (Tab 2)**: CSRF/Cookie, IDOR/Access Control, RCE, TLS/Crypto, Secrets | `P2` | — | `Inbox` | Basso-Medio |
-| `IDEA-10` | **Ricerca CWE-xxx in Tab 1 & Debounce/Consolidamento Chiamate `/api/calculate/`** | `P2` | — | `Pronta` | Basso |
+| `IDEA-10` | **Ricerca CWE-xxx in Tab 1 & Debounce/Consolidamento Chiamate `/api/calculate/`** | `P2` | — | `Validata` | Basso |
 | `IDEA-11` | **Refactor Modulare di `App.vue`** (componenti separati per Tab prima di aggiungere nuove schermate) | `P2` | — | `Pronta` | Medio |
 | `IDEA-12` | **Hardening Pre-Produzione `settings.py`** (`DEBUG`, `SECRET_KEY`, `ALLOWED_HOSTS`, `CORS` da env var) | `P3` | — | `Pronta` | Basso |
 
@@ -98,7 +98,7 @@
 - **Obiettivo**:
   1. **Gerarchia Priority-First & Note pronte per AVIT ServiceNow**: mettere in primo piano la **Priorità risultante** e le **giustificazioni parlanti** (pronte per essere copiate nelle note dell'**AVIT** di riferimento su ServiceNow), evitando che un PM non tecnico provi a ricopiare il numero/vettore *Contextualized* su ServiceNow (che invece usa il Base Score).
   2. **Dettaglio Audit in secondo piano**: mantenere il calcolo matematico CVSS v3.1 sotto il cofano e lasciare **CVSS Contextualized, delta e vettore tecnico** in un'area secondaria/discreta (per audit e per mostrare la reattività del tool ai mitiganti/aggravanti).
-  3. **Zero sigle tecniche Environmental nei testi e chip**: sostituire `MAV`, `MAC`, `MPR`, `MC`, `MI`, `MA`, `MS`, `CR` e *"Vettore Ambientale"* da tutti i chip, badge, `triage_guidance` e Verbale principale con **label parlanti** di contesto.
+  3. **Effetto parlante sul contesto (senza sigle Environmental criptiche)**: **non** nascondere l'effetto dei mitiganti/aggravanti, ma sostituire le sigle tecniche `MAV`, `MAC`, `MPR`, `MC`, `MI`, `MA`, `MS`, `CR` e *"Vettore Ambientale"* con **label parlanti** che mostrino chiaramente **verso (mitiga / aggrava il contesto)** e **su quali voci del Base Score si riflette indirettamente** quel fattore (es. *"Mitiga il contesto → incide su: Attack Complexity (AC)"*, *"Aggrava il contesto → incide su: Scope (S) e Confidentiality (C)"*, *"Aggrava il contesto → incide su: Confidentiality (C) e criticità dei dati"*).
   4. **Associazione 1:1 degli Esempi Operativi alle singole label Fastweb**: collegare ciascuno dei 39 esempi storici direttamente alla label Fastweb più pertinente (invece che raggruppati solo per valore CVSS), così al click su una label Fastweb l'analista vede subito gli esempi concreti di quella specifica voce.
   5. **Allineamento policy VPN Corporate (`AV:A`)**: rimuovere/aggiornare la `domain_note` di `VPN` riflettendo la decisione aziendale Fastweb secondo cui la **VPN Corporate** è classificata `AV:A` in quanto protetta da MFA e tool aziendali.
 

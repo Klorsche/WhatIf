@@ -39,6 +39,7 @@ Sulla destra della barra dei Tab trovi anche il pulsante rapido **`Copia Verbale
 
 1. **Cerca la vulnerabilità**: usa il campo di ricerca in alto per trovare il titolo nel catalogo (oggi contiene **275 vulnerabilità**, inclusi i casi Cloud come `S3 Bucket`).
    - La **ricerca intelligente** funziona anche se incolli titoli copiati male da Excel/ServiceNow con caratteri strani (ad esempio `â€“`, apostrofi o virgolette tipografiche): il tool li normalizza automaticamente e ti mostra il titolo pulito e leggibile.
+   - Puoi cercare anche direttamente per **codice `CWE-xxx`** copiato da un report di pentest o da ServiceNow (es. `CWE-89`, `CWE-79` oppure solo il numero `89`): nel menu a tendina vedrai subito il badge **`CWE-...`** accanto ai risultati.
 2. **Leggi il riquadro di sintesi**: sotto la barra di ricerca trovi nome, descrizione ripulita (senza tag HTML o codici sporchi) ed eventuale codice **`CWE`** (se non presente, leggi **`CWE: Non mappato`**).
 3. **Declina i parametri operativi (`Declinazione Operativa CVSS Fastweb`)**:
    Per ciascuno degli 8 parametri (`AV`, `AC`, `PR`, `UI`, `S`, `C`, `I`, `A`):

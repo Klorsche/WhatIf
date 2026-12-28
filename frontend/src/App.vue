@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, watch, computed } from 'vue'
+import { ref, onMounted, onBeforeUnmount, watch, computed } from 'vue'
 import axios from 'axios'
 
 const apiBaseUrl = 'http://localhost:8000/api'
@@ -442,20 +442,25 @@ const searchVuln = (event) => {
     if (!rawQuery.length) {
       filteredVulns.value = [...vulnerabilities.value]
     } else {
-      filteredVulns.value = vulnerabilities.value.filter((vuln) => {
-        const candidates = [
+      const cweMatch = rawQuery.match(/^(?:cwe[\s-]?)?(\d+)$/)
+      const targetCwe = cweMatch ? `cwe-${cweMatch[1]}` : ''
+      const hits = []
+      for (const vuln of vulnerabilities.value) {
+        const validCwe = isValidCweCode(vuln.cwe_id) ? vuln.cwe_id.trim().toLowerCase() : ''
+        const cweExact = Boolean(targetCwe && validCwe === targetCwe)
+        const cwePartial = Boolean(validCwe && !cweMatch && validCwe.includes(rawQuery))
+        const textHit = [
           vuln.name,
           vuln.id,
           vuln.source_id_raw,
           ...(Array.isArray(vuln.source_aliases) ? vuln.source_aliases : [])
-        ]
-        return candidates.some((cand) => {
+        ].some((cand) => {
           if (typeof cand !== 'string' || !cand) return false
-          if (cand.toLowerCase().includes(rawQuery)) return true
-          if (normQuery && normalizeSearchText(cand).includes(normQuery)) return true
-          return false
+          return cand.toLowerCase().includes(rawQuery) || (normQuery && normalizeSearchText(cand).includes(normQuery))
         })
-      })
+        if (cweExact || cwePartial || textHit) hits.push({ vuln, cweExact })
+      }
+      filteredVulns.value = hits.sort((a, b) => Number(b.cweExact) - Number(a.cweExact)).map(h => h.vuln)
     }
   }, 200)
 }
@@ -916,8 +921,17 @@ ${mitigationsText}
   setTimeout(() => { copyFeedback.value = false }, 3000)
 }
 
-// Watchers (single consolidated watcher for POST /api/calculate/)
+// Debounced watcher for POST /api/calculate/
+let calcDebounceTimer = null
+const cancelPendingCalc = () => {
+  if (calcDebounceTimer) {
+    clearTimeout(calcDebounceTimer)
+    calcDebounceTimer = null
+  }
+}
+
 watch(selectedVuln, (newVal) => {
+  cancelPendingCalc()
   manualCMs.value = {}
   suppressedAutoCMs.value = {}
   triageAnswers.value = {}
@@ -927,14 +941,21 @@ watch(selectedVuln, (newVal) => {
   if (newVal && typeof newVal === 'object' && newVal.cvss_vector) {
     syncSubmetricsFromVector(newVal.cvss_vector)
   } else {
+    ++latestCalcRequestId
     currentRisk.value = null
   }
 })
 
 watch(calculationSignature, (newSig) => {
+  cancelPendingCalc()
   if (!newSig) return
-  calculateRisk()
+  calcDebounceTimer = setTimeout(() => {
+    calcDebounceTimer = null
+    calculateRisk()
+  }, 120)
 })
+
+onBeforeUnmount(cancelPendingCalc)
 
 onMounted(() => {
   fetchInitialData()
@@ -1073,10 +1094,19 @@ onMounted(() => {
               :suggestions="filteredVulns" 
               @complete="searchVuln" 
               optionLabel="name" 
-              placeholder="Cerca vulnerabilità a catalogo (es. Reflected Cross-Site Scripting, SQL Injection, S3 Bucket...)"
+              placeholder="Cerca vulnerabilità a catalogo (es. Reflected Cross-Site Scripting, SQL Injection, CWE-89...)"
               class="w-full"
               inputClass="w-full px-4 py-3 bg-slate-900 border border-slate-700 text-white placeholder-slate-500 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm font-medium"
-            />
+            >
+              <template #option="{ option }">
+                <div class="flex items-center justify-between gap-3 w-full">
+                  <span class="truncate text-sm">{{ option.name }}</span>
+                  <span v-if="isValidCweCode(option.cwe_id)" class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-800 shrink-0">
+                    {{ option.cwe_id }}
+                  </span>
+                </div>
+              </template>
+            </AutoComplete>
 
             <!-- Vulnerability Details Box -->
             <div v-if="selectedVuln && typeof selectedVuln === 'object'" class="mt-4 p-4 bg-slate-900/90 rounded-xl border border-slate-700/80">
