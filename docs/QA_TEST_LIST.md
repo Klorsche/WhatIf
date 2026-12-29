@@ -184,12 +184,30 @@
 
 ---
 
+## 7. Pertinenza Autorevole Tab 2 & Tab 3 (`IDEA-20` — `TC-PERT-*` & `TC-UI-13`)
+
+| ID | Requisito / Origine | Descrizione & Precondizioni / Input | Risultato Atteso | Automazione | Stato |
+|---|---|---|---|---|---|
+| `TC-PERT-01` | `IDEA-20` (`G1`) | `CTRL-IP-ALLOWLIST` (`network_exposure`): pertinente (`MAV:A`) su SQLi/IDOR; escluso (`0.0`, nessun collasso SLA/Priority) su `UI:R`, DOM/Stored/Reflected XSS, CSRF (`CWE-352`), Clickjacking (`CWE-1021`), CORS (`CWE-346`), Open Redirect, TLS/cleartext, DNS, egress e logging. | `status == not_pertinent_excluded`, `applied_mitigations == []`, controllo tracciato in `non_pertinent_countermeasures`, Priority invariata. | `Auto` | `PASS` |
+| `TC-PERT-02` | `IDEA-20` (`G2`) | `required_av: ["N", "A"]` (`catalog_AV OR tab1_AV`) sugli 8 controlli perimetrali/rete e zero positive matching sul campo narrativo `threat`. | Su `AV:L` tutti gli 8 controlli risultano `not_pertinent_excluded` (`0.0`); un record sintetico con `"SQL injection"` solo in `threat` non attiva WAF/RASP/Prepared Statements. | `Auto` | `PASS` |
+| `TC-PERT-03` | `IDEA-20` (`G3`) | Bonifica catalogo: SQLi + `CTRL-ENC-REST`/`CTRL-NET-SEG` = `0.0`; `Backup or Unreferenced Files` + `CTRL-ENC-REST` = `0.0`; DOM XSS + `CTRL-WAF`/`xss_reflection_method` = `0.0`; XXE (`CWE-611`) e `XML Entity Expansion` (`CWE-776`) pertinenti per WAF/API-GW/RASP ma non `CTRL-ENC-REST`. | Tutti gli esiti coerenti con le regole data-driven senza falsi positivi. | `Auto` | `PASS` |
+| `TC-PERT-04` | `IDEA-20` (`G4`) | Assioma Unificato Coerenza (`FA-15`) & `COH-R21`: SQLi + `gen_reachability=Accesso Diretto` + `CTRL-WAF` → `COH-R17`; IDOR + stessa combinazione → `0.0` e zero `COH-R17`; `AV:L` nativo + WAF/Reverse Proxy → `0.0` e zero `COH-R08`/`COH-R21`; SQLi downgraded manualmente `AV:N→L` → scattano `COH-R08` e `COH-R21`. | Coerenza attivata iff tutti i lati sono `pertinent`; zero falsi allarmi fuori contesto. | `Auto` | `PASS` |
+| `TC-PERT-05` | `IDEA-20` (`G4`, `G9`) | Simmetria 1:1 `pertinence_follows_countermeasure`: `Weak Password Complexity` (`CWE-521`) pertinente per MFA/Rate Limit + `COH-R13`; `Missing MFA` (`CWE-308`) e `MFA Brute-Forcing` (`CWE-307`) esclusi su entrambi i tab (`0.0`, zero `COH-R13`, zero double-counting); `CTRL-SIEM` universale + `COH-R16`. | Simmetria 100% rispettata e zero double-counting su Missing MFA. | `Auto` | `PASS` |
+| `TC-PERT-06` | `IDEA-20` (`G5`) | Partizionamento pre-Fase 1/Fase 2/Priority: `sqli_stacked_queries` su `NoSQL Injection` (`CWE-943`) → `0.0` aggravamento; `CTRL-WAF` su IDOR → `0.0` mitigazione, `compensative_ac_h_eligible == False`, Priority resta `P1 Emergency`. | Elementi non pertinenti segregati in `non_pertinent_triage_factors` / `non_pertinent_countermeasures` senza alterare score o Priority. | `Auto` | `PASS` |
+| `TC-PERT-07` | `IDEA-20` (`G9`) | `gen_account_provisioning` (`required_pr: ["L", "H"]` su `catalog_PR OR tab1_PR`) e `cloud_public_block` (Outbound SG escluso, Inbound SG pertinente). | Su `PR:N` esclusa (`0.0`), su `PR:L` pertinente e aggravante; Outbound SG escluso, Inbound SG pertinente. | `Auto` | `PASS` |
+| `TC-PERT-08` | `IDEA-20` (`G6`, `G10`) | Hardening HTTP API: `GET /api/data/` espone `resolved_triage_family` sui 284 record; `POST /api/calculate/` sovrascrive `catalog_vector` spoofato, rifiuta con HTTP 400 `vulnerability_id` ignoto, `vulnerability_context` su HTTP e cross-family spoofing; supporta Cloud record senza `sys_id` e legacy mode (`legacy_unverified`). | Tutte le guardie AppSec HTTP 400 e la retrocompatibilità legacy verificate. | `Auto` | `PASS` |
+| `TC-PERT-09` | `IDEA-20` (`G8`, `G11`) | Audit deterministico completo sui 284 record scorable (`284 × (family + 16 domande + 17 contromisure)`), verifica zero `CTRL-*` / ID domande hardcoded in `engine.py`, simmetria 1:1 e invarianti `G1`. | 0 record irrisolti, 0 violazioni di simmetria, 0 hardcoding, 0 violazioni `G1`. | `Auto` | `PASS` |
+| `TC-PERT-10` | `IDEA-20` (Gate `08` `D1..D4`, `O1..O5`) | Regressioni delle ricalibrazioni Security Architect: `gen_reachability` esclusa su segreti/storage/firmware (`D1`), `CTRL-IP-ALLOWLIST` esclusa su firmware/supply-chain/AI agent (`D2`), `COH-R08` su tutti gli 8 controlli `required_av` (`D3`), `xss_cookie_flags` esclusa su `Cookie Without HttpOnly` e zero Pass-2 spillover su `Generic Input Validation` (`D4`), `CWE-640` in `auth_session`, padding `vulnerability_id > 256` prima di `.strip()` e zero input reflection (`O1..O5`). | Tutte le devianze chiuse; Gate `08 Security Architect` promosso a `VALIDATO`. | `Auto` | `PASS` |
+| `TC-UI-13` | `IDEA-20` (Frontend `App.vue`) | Contratto statico e build Vite per pertinenza autorevole Tab 2/Tab 3/Tab 4, toggle collassabile domande fuori contesto (`PO #1`), Opzione A no auto-attivazione (`PO #2`), sezioni neutre separate in Tab 4/Verbale/Note AVIT e assenza di `v-html`/`CTRL-`/`Forza Pertinente`. | Tutti i token presenti, zero pattern vietati, `npm run build` OK (`298 modules`). | `Auto` + `Statico` | `PASS` |
+
+---
+
 ## Comandi di Verifica Docker (per Orchestratore)
 
 ```powershell
-# 1. Suite automatica Django (TC-DATA-01..10, TC-ENG-01..13, TC-PRI-01..26, TC-API-01..07, TC-MATCH-01..05, TC-UI-07..12, TC-SEC-03)
-docker exec whatif-backend-1 python manage.py test api -v 2
+# 1. Suite automatica Django (96 test: TC-DATA-01..10, TC-ENG-01..13, TC-PRI-01..26, TC-COH-*, TC-PERT-01..10, TC-API-01..07, TC-MATCH-01..05, TC-UI-07..13, TC-SEC-03)
+docker compose exec -T backend python manage.py test api -v 2
 
-# 2. Verifica compilazione frontend Vite / Vue 3 (include verifica build TC-UI-06..12)
-docker exec whatif-frontend-1 npm run build
+# 2. Verifica compilazione frontend Vite / Vue 3 (include verifica build TC-UI-06..13)
+docker compose exec -T frontend npm run build
 ```

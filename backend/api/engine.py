@@ -1,4 +1,5 @@
 import copy
+import functools
 import html
 import json
 import logging
@@ -10,11 +11,24 @@ logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
+VULN_CATALOG_FILE = DATA_DIR / "sn_vul_app_vul_entry_cleaned.json"
 COUNTERMEASURES_FILE = DATA_DIR / "countermeasures.json"
 TECH_QUESTIONS_FILE = DATA_DIR / "technical_triage_questions.json"
 PRIORITY_MATRIX_FILE = DATA_DIR / "priority_sla_matrix.json"
 SUBMETRICS_FILE = DATA_DIR / "cvss_submetrics.json"
 COHERENCE_RULES_FILE = DATA_DIR / "coherence_rules.json"
+
+PERTINENCE_PERTINENT = "pertinent"
+PERTINENCE_EXCLUDED = "not_pertinent_excluded"
+PERTINENCE_OUT_OF_SCOPE = "not_pertinent_out_of_scope"
+
+_SINGLE_ALNUM_TOKEN_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$", re.IGNORECASE)
+_THREAT_PAREN_EXAMPLE_RE = re.compile(r"\(\s*(?:e\.g\.|es\.|for example|ad es\.)[^)]*\)", re.IGNORECASE)
+_PASS2_AMBIGUOUS_FAMILY_KWS = frozenset({"password", "credential", "credentials"})
+_STORAGE_OR_UPLOAD_TITLE_RE = re.compile(
+    r"\b(?:secrets?|storage|plain\s*text|plaintext|encryption|upload(?:ed)?|file\s+types?)\b",
+    re.IGNORECASE,
+)
 
 ENVIRONMENTAL_PREFIXES = (
     "MAV:", "MAC:", "MPR:", "MUI:", "MS:", "MC:", "MI:", "MA:",
@@ -136,9 +150,46 @@ _CANONICAL_PUNCT_TABLE = str.maketrans({
 _CM_CACHE = {"path": None, "mtime_ns": None, "data": {}}
 _TQ_CACHE = {"path": None, "mtime_ns": None, "data": {}}
 _TQ_FAMILIES_CACHE = {"path": None, "mtime_ns": None, "data": frozenset()}
+_TQ_FAMILY_RULES_CACHE = {"path": None, "mtime_ns": None, "data": ()}
+_VULN_INDEX_CACHE = {"path": None, "mtime_ns": None, "data": None}
 _SUBMETRICS_CACHE = {"path": None, "mtime_ns": None, "data": {}}
 _PRIORITY_MATRIX_CACHE = {"path": None, "mtime_ns": None, "data": None}
 _COHERENCE_RULES_CACHE = {"path": None, "mtime_ns": None, "data": {}}
+
+
+@functools.lru_cache(maxsize=1024)
+def _compile_keyword_regex(keyword_lower):
+    """Compile and cache word-boundary regex for single alphanumeric/hyphen tokens."""
+    return re.compile(
+        rf"(?<![a-z0-9]){re.escape(keyword_lower)}(?![a-z0-9])",
+        re.IGNORECASE,
+    )
+
+
+def _matches_keyword(haystack, keyword):
+    """Deterministic keyword match: word-boundary regex for single tokens, substring for phrases."""
+    if not isinstance(haystack, str) or not haystack or not isinstance(keyword, str):
+        return False
+    kw = keyword.strip().lower()
+    if not kw:
+        return False
+    if " " not in kw and "\t" not in kw and _SINGLE_ALNUM_TOKEN_RE.match(kw):
+        return bool(_compile_keyword_regex(kw).search(haystack))
+    return kw in haystack.lower()
+
+
+def _extract_canonical_vuln_title(vuln_record):
+    """Return canonical title text for positive/negative keyword matching (id + optional name; never threat)."""
+    if not isinstance(vuln_record, dict):
+        return ""
+    parts = []
+    for key in ("id", "name"):
+        val = vuln_record.get(key)
+        if isinstance(val, str):
+            cleaned = val.strip()
+            if cleaned and cleaned.lower() not in {p.lower() for p in parts}:
+                parts.append(cleaned)
+    return " ".join(parts).lower()
 
 
 def load_countermeasures_map(cm_file=None):
@@ -166,12 +217,13 @@ def load_countermeasures_map(cm_file=None):
 
 
 def _refresh_triage_questions_caches(path, mtime_ns):
-    global _TQ_CACHE, _TQ_FAMILIES_CACHE
+    global _TQ_CACHE, _TQ_FAMILIES_CACHE, _TQ_FAMILY_RULES_CACHE
     with path.open("r", encoding="utf-8") as f:
         payload = json.load(f)
 
     tq_map = {}
     valid_families = set()
+    family_rules = []
     idx = 0
     families = payload.get("families")
     if isinstance(families, dict):
@@ -179,6 +231,14 @@ def _refresh_triage_questions_caches(path, mtime_ns):
             if not isinstance(fam_key, str) or not fam_key or not isinstance(fam, dict):
                 continue
             valid_families.add(fam_key)
+            if fam_key != "generic":
+                kws = tuple(
+                    kw.strip().lower()
+                    for kw in (fam.get("match_keywords") or [])
+                    if isinstance(kw, str) and kw.strip()
+                )
+                allow_threat_fallback = bool(fam.get("allow_threat_fallback", True))
+                family_rules.append((fam_key, kws, allow_threat_fallback))
             questions = fam.get("questions")
             if not isinstance(questions, list):
                 continue
@@ -200,13 +260,450 @@ def _refresh_triage_questions_caches(path, mtime_ns):
                     "title": q.get("title", q_id),
                     "order": idx,
                     "options_by_label": options_by_label,
+                    "pertinence_follows_countermeasure": q.get("pertinence_follows_countermeasure"),
+                    "required_av": list(q.get("required_av") or []),
+                    "required_pr": list(q.get("required_pr") or []),
+                    "exclude_catalog_metrics": dict(q.get("exclude_catalog_metrics") or {}),
+                    "exclude_cwes": list(q.get("exclude_cwes") or []),
+                    "exclude_keywords": list(q.get("exclude_keywords") or []),
                 }
                 idx += 1
 
     frozen_families = frozenset(valid_families)
+    frozen_rules = tuple(family_rules)
     _TQ_CACHE = {"path": path, "mtime_ns": mtime_ns, "data": tq_map}
     _TQ_FAMILIES_CACHE = {"path": path, "mtime_ns": mtime_ns, "data": frozen_families}
+    _TQ_FAMILY_RULES_CACHE = {"path": path, "mtime_ns": mtime_ns, "data": frozen_rules}
     return tq_map, frozen_families
+
+
+def load_triage_family_rules(tq_file=None):
+    """Load ordered (family_key, match_keywords) pairs for server-side triage family resolution."""
+    path = Path(tq_file) if tq_file else TECH_QUESTIONS_FILE
+    if not path.exists():
+        return ()
+
+    mtime_ns = path.stat().st_mtime_ns
+    cached = _TQ_FAMILY_RULES_CACHE
+    if cached["path"] == path and cached["mtime_ns"] == mtime_ns:
+        return cached["data"]
+
+    _refresh_triage_questions_caches(path, mtime_ns)
+    return _TQ_FAMILY_RULES_CACHE["data"]
+
+
+def load_vulnerability_catalog_index(vuln_file=None):
+    """Load and index scorable ServiceNow vulnerability records in O(1), cached by mtime_ns."""
+    global _VULN_INDEX_CACHE
+    path = Path(vuln_file) if vuln_file else VULN_CATALOG_FILE
+    if not path.exists():
+        return {
+            "records": [],
+            "by_sys_id": {},
+            "by_source_id_raw": {},
+            "by_source_id_raw_low": {},
+            "by_id": {},
+            "by_id_low": {},
+            "by_alias": {},
+            "by_alias_low": {},
+            "by_canon": {},
+        }
+
+    mtime_ns = path.stat().st_mtime_ns
+    cached = _VULN_INDEX_CACHE
+    if cached["path"] == path and cached["mtime_ns"] == mtime_ns and cached["data"] is not None:
+        return cached["data"]
+
+    with path.open("r", encoding="utf-8") as f:
+        payload = json.load(f)
+
+    raw_records = payload.get("records", []) if isinstance(payload, dict) else []
+    records = []
+    by_sys_id = {}
+    by_source_id_raw = {}
+    by_source_id_raw_low = {}
+    by_id = {}
+    by_id_low = {}
+    by_alias = {}
+    by_alias_low = {}
+    by_canon = {}
+
+    for raw in raw_records:
+        if not isinstance(raw, dict) or not is_valid_cvss3_vector(raw.get("cvss_vector")):
+            continue
+        rec = clean_vulnerability_record(raw)
+        records.append(rec)
+
+        rec_sys = rec.get("sys_id")
+        if isinstance(rec_sys, str) and rec_sys.strip():
+            by_sys_id.setdefault(rec_sys.strip().lower(), rec)
+
+        raw_id = rec.get("source_id_raw")
+        if isinstance(raw_id, str) and raw_id.strip():
+            raw_clean = raw_id.strip()
+            by_source_id_raw.setdefault(raw_clean, rec)
+            by_source_id_raw_low.setdefault(raw_clean.lower(), rec)
+
+        rec_id = rec.get("id")
+        if isinstance(rec_id, str) and rec_id.strip():
+            id_clean = rec_id.strip()
+            by_id.setdefault(id_clean, rec)
+            by_id_low.setdefault(id_clean.lower(), rec)
+
+        aliases = rec.get("source_aliases")
+        alias_list = aliases if isinstance(aliases, (list, tuple)) else ()
+        for alias in alias_list:
+            if isinstance(alias, str) and alias.strip():
+                a_clean = alias.strip()
+                by_alias.setdefault(a_clean, rec)
+                by_alias_low.setdefault(a_clean.lower(), rec)
+
+        for cand in (rec.get("id"), rec.get("source_id_raw"), *alias_list):
+            if isinstance(cand, str) and cand:
+                canon = canonicalize_lookup_key(cand)
+                if canon:
+                    by_canon.setdefault(canon, rec)
+
+    index_data = {
+        "records": records,
+        "by_sys_id": by_sys_id,
+        "by_source_id_raw": by_source_id_raw,
+        "by_source_id_raw_low": by_source_id_raw_low,
+        "by_id": by_id,
+        "by_id_low": by_id_low,
+        "by_alias": by_alias,
+        "by_alias_low": by_alias_low,
+        "by_canon": by_canon,
+    }
+    _VULN_INDEX_CACHE = {"path": path, "mtime_ns": mtime_ns, "data": index_data}
+    return index_data
+
+
+def resolve_vulnerability_by_id(vulnerability_id, vuln_file=None):
+    """O(1) authoritative lookup by sys_id (primary) with deterministic fallback to source_id_raw/id/aliases."""
+    if not isinstance(vulnerability_id, str):
+        return None
+    q = vulnerability_id.strip()
+    if not q or len(q) > 256:
+        return None
+    idx = load_vulnerability_catalog_index(vuln_file)
+    q_low = q.lower()
+
+    hit = idx["by_sys_id"].get(q_low)
+    if hit is not None:
+        return hit
+    hit = idx["by_source_id_raw"].get(q) or idx["by_source_id_raw_low"].get(q_low)
+    if hit is not None:
+        return hit
+    hit = idx["by_id"].get(q) or idx["by_id_low"].get(q_low)
+    if hit is not None:
+        return hit
+    hit = idx["by_alias"].get(q) or idx["by_alias_low"].get(q_low)
+    if hit is not None:
+        return hit
+    q_canon = canonicalize_lookup_key(q)
+    if q_canon:
+        return idx["by_canon"].get(q_canon)
+    return None
+
+
+def resolve_triage_family(vuln_record, tech_questions=None):
+    """Authoritative server-side triage family resolution (Pass 1: CWE + canonical title; Pass 2: cleaned threat)."""
+    if not isinstance(vuln_record, dict):
+        return "generic"
+
+    if isinstance(tech_questions, dict) and isinstance(tech_questions.get("families"), dict):
+        family_rules = [
+            (
+                fam_key,
+                tuple(
+                    kw.strip().lower()
+                    for kw in (fam.get("match_keywords") or [])
+                    if isinstance(kw, str) and kw.strip()
+                ),
+                bool(fam.get("allow_threat_fallback", True)),
+            )
+            for fam_key, fam in tech_questions["families"].items()
+            if isinstance(fam_key, str) and fam_key and fam_key != "generic" and isinstance(fam, dict)
+        ]
+    else:
+        family_rules = load_triage_family_rules()
+
+    if not family_rules:
+        return "generic"
+
+    vuln_cwe = normalize_cwe_id(vuln_record.get("cwe_id", ""))[0].lower()
+    vuln_title = _extract_canonical_vuln_title(vuln_record)
+    pass1_text = " ".join(p for p in (vuln_cwe, vuln_title) if p)
+
+    for fam_key, kws, _ in family_rules:
+        if any(_matches_keyword(pass1_text, kw) for kw in kws):
+            return fam_key
+
+    raw_threat = vuln_record.get("threat") or ""
+    if isinstance(raw_threat, str) and raw_threat.strip():
+        cleaned_threat = _THREAT_PAREN_EXAMPLE_RE.sub(" ", raw_threat).lower().strip()
+        if cleaned_threat:
+            is_storage_or_upload = bool(_STORAGE_OR_UPLOAD_TITLE_RE.search(vuln_title))
+            for fam_key, kws, allow_threat_fallback in family_rules:
+                if not allow_threat_fallback:
+                    continue
+                if fam_key == "auth_session" and is_storage_or_upload:
+                    continue
+                filtered_kws = [kw for kw in kws if kw not in _PASS2_AMBIGUOUS_FAMILY_KWS]
+                if any(_matches_keyword(cleaned_threat, kw) for kw in filtered_kws):
+                    return fam_key
+
+    return "generic"
+
+
+def evaluate_countermeasure_pertinence(cm, vuln_record, catalog_metrics, base_metrics):
+    """Data-driven pertinence evaluation of a single Tab 3 countermeasure against a security issue (G1..G3, G8)."""
+    cm_id = cm.get("id", "")
+    scope = cm.get("applicability_scope") or "vuln_specific"
+    title_text = _extract_canonical_vuln_title(vuln_record)
+    vuln_cwe = normalize_cwe_id(vuln_record.get("cwe_id", ""))[0]
+
+    def _pack(status, reason_code, reason):
+        return {
+            "countermeasure_id": cm_id,
+            "status": status,
+            "is_pertinent": status == PERTINENCE_PERTINENT,
+            "scope": scope,
+            "reason_code": reason_code,
+            "reason": reason,
+        }
+
+    # 1. Required Attack Vector guard (G2: catalog_AV in required_av OR current_tab1_AV in required_av)
+    required_av = cm.get("required_av") or []
+    if required_av:
+        cat_av = (catalog_metrics or {}).get("AV")
+        cur_av = (base_metrics or {}).get("AV")
+        if cat_av not in required_av and cur_av not in required_av:
+            return _pack(
+                PERTINENCE_EXCLUDED,
+                "excluded_av",
+                f"Controllo di rete/perimetro non applicabile a una vulnerabilità con vettore locale o fisico (AV:{cat_av or cur_av}).",
+            )
+
+    # 2. Catalog metric exclusion guard (G1: e.g. UI:R on network_exposure controls)
+    exclude_cat_metrics = cm.get("exclude_catalog_metrics") or {}
+    if isinstance(exclude_cat_metrics, dict):
+        for m_key, bad_vals in exclude_cat_metrics.items():
+            if not isinstance(bad_vals, list):
+                continue
+            cat_val = (catalog_metrics or {}).get(m_key)
+            if cat_val in bad_vals:
+                return _pack(
+                    PERTINENCE_EXCLUDED,
+                    "excluded_catalog_metric",
+                    f"Controllo escluso per profilo di catalogo {m_key}:{cat_val} (vettore client-side / interazione utente non mitigato dal filtro IP perimetrale).",
+                )
+
+    # 3. Exact CWE exclusion guard
+    exclude_cwes = {
+        c.strip().upper()
+        for c in (cm.get("exclude_cwes") or [])
+        if isinstance(c, str) and c.strip()
+    }
+    if vuln_cwe and vuln_cwe in exclude_cwes:
+        return _pack(
+            PERTINENCE_EXCLUDED,
+            "excluded_cwe",
+            f"Controllo escluso per questa classe di vulnerabilità ({vuln_cwe}): non neutralizza il vettore tecnico.",
+        )
+
+    # 4. Keyword exclusion guard (canonical title only)
+    for kw in cm.get("exclude_keywords") or []:
+        if isinstance(kw, str) and _matches_keyword(title_text, kw):
+            return _pack(
+                PERTINENCE_EXCLUDED,
+                "excluded_keyword",
+                f"Controllo escluso per questa specifica vulnerabilità (criterio di esclusione '{kw}').",
+            )
+
+    # 5. Applicability scope evaluation
+    if scope == "universal":
+        return _pack(
+            PERTINENCE_PERTINENT,
+            "universal",
+            "Controllo detective universale sempre pertinente per visibilità, logging e correlazione SOC.",
+        )
+
+    if scope == "network_exposure":
+        return _pack(
+            PERTINENCE_PERTINENT,
+            "network_exposure",
+            "Controllo perimetrale pertinente per ridurre la superficie di esposizione di rete dell'asset.",
+        )
+
+    # Default: vuln_specific (G2: positive matching ONLY on exact CWE-xxx + canonical title keywords, NEVER threat)
+    cwe_affs = cm.get("cwe_affinity") or []
+    if vuln_cwe and any(
+        isinstance(a, str) and normalize_cwe_id(a)[0] == vuln_cwe for a in cwe_affs
+    ):
+        return _pack(
+            PERTINENCE_PERTINENT,
+            "cwe_match",
+            f"Controllo pertinente per affinità diretta con {vuln_cwe}.",
+        )
+
+    for kw in cm.get("match_keywords") or []:
+        if isinstance(kw, str) and _matches_keyword(title_text, kw):
+            return _pack(
+                PERTINENCE_PERTINENT,
+                "keyword_match",
+                f"Controllo pertinente per la tipologia di vulnerabilità ('{kw}').",
+            )
+
+    return _pack(
+        PERTINENCE_OUT_OF_SCOPE,
+        "out_of_scope",
+        "Controllo non pertinente per questa tipologia di vulnerabilità: può essere annotato come presente sull'asset senza incidere sul rischio.",
+    )
+
+
+def evaluate_all_countermeasures_pertinence(cm_map, vuln_record, catalog_metrics, base_metrics):
+    """Evaluate pertinence for every countermeasure in cm_map."""
+    return {
+        cm_id: evaluate_countermeasure_pertinence(cm, vuln_record, catalog_metrics, base_metrics)
+        for cm_id, cm in (cm_map or {}).items()
+        if isinstance(cm, dict) and cm_id
+    }
+
+
+def evaluate_triage_question_pertinence(
+    q_meta,
+    vuln_record,
+    catalog_metrics,
+    base_metrics,
+    resolved_triage_family,
+    cm_pertinence_map,
+):
+    """Data-driven pertinence evaluation of a single Tab 2 triage question (G4, G8, G9, G10)."""
+    q_id = q_meta.get("id", "")
+    q_family = q_meta.get("family", "generic")
+    follows_cm = q_meta.get("pertinence_follows_countermeasure")
+    title_text = _extract_canonical_vuln_title(vuln_record)
+    vuln_cwe = normalize_cwe_id(vuln_record.get("cwe_id", ""))[0]
+
+    def _pack(status, reason_code, reason):
+        return {
+            "question_id": q_id,
+            "family": q_family,
+            "status": status,
+            "is_pertinent": status == PERTINENCE_PERTINENT,
+            "reason_code": reason_code,
+            "reason": reason,
+            "follows_countermeasure": follows_cm if isinstance(follows_cm, str) and follows_cm else None,
+        }
+
+    # 1. Family membership gate (non-generic questions must match resolved_triage_family)
+    if q_family != "generic" and resolved_triage_family and q_family != resolved_triage_family:
+        return _pack(
+            PERTINENCE_OUT_OF_SCOPE,
+            "different_family",
+            f"Domanda appartenente alla famiglia '{q_family}', fuori contesto rispetto alla vulnerabilità corrente.",
+        )
+
+    # 2. 1:1 Symmetry with linked countermeasure (G4: pertinence_follows_countermeasure)
+    if isinstance(follows_cm, str) and follows_cm and isinstance(cm_pertinence_map, dict):
+        cm_info = cm_pertinence_map.get(follows_cm)
+        if isinstance(cm_info, dict):
+            return _pack(
+                cm_info["status"],
+                cm_info["reason_code"],
+                cm_info["reason"],
+            )
+
+    # 3. Required Attack Vector guard
+    required_av = q_meta.get("required_av") or []
+    if required_av:
+        cat_av = (catalog_metrics or {}).get("AV")
+        cur_av = (base_metrics or {}).get("AV")
+        if cat_av not in required_av and cur_av not in required_av:
+            return _pack(
+                PERTINENCE_EXCLUDED,
+                "excluded_av",
+                f"Domanda di raggiungibilità/esposizione di rete non applicabile a vettore locale o fisico (AV:{cat_av or cur_av}).",
+            )
+
+    # 4. Required Privileges Required guard (G9: catalog_PR OR current_tab1_PR)
+    required_pr = q_meta.get("required_pr") or []
+    if required_pr:
+        cat_pr = (catalog_metrics or {}).get("PR")
+        cur_pr = (base_metrics or {}).get("PR")
+        if cat_pr not in required_pr and cur_pr not in required_pr:
+            return _pack(
+                PERTINENCE_EXCLUDED,
+                "excluded_pr",
+                "Domanda pertinente solo se la vulnerabilità richiede autenticazione (PR:L o PR:H).",
+            )
+
+    # 5. Catalog metric exclusions
+    exclude_cat_metrics = q_meta.get("exclude_catalog_metrics") or {}
+    if isinstance(exclude_cat_metrics, dict):
+        for m_key, bad_vals in exclude_cat_metrics.items():
+            if not isinstance(bad_vals, list):
+                continue
+            cat_val = (catalog_metrics or {}).get(m_key)
+            if cat_val in bad_vals:
+                return _pack(
+                    PERTINENCE_EXCLUDED,
+                    "excluded_catalog_metric",
+                    f"Domanda esclusa per profilo di catalogo {m_key}:{cat_val}.",
+                )
+
+    # 6. Exact CWE exclusions
+    exclude_cwes = {
+        c.strip().upper()
+        for c in (q_meta.get("exclude_cwes") or [])
+        if isinstance(c, str) and c.strip()
+    }
+    if vuln_cwe and vuln_cwe in exclude_cwes:
+        return _pack(
+            PERTINENCE_EXCLUDED,
+            "excluded_cwe",
+            f"Domanda fuori contesto per questa classe di vulnerabilità ({vuln_cwe}).",
+        )
+
+    # 7. Keyword exclusions (canonical title only)
+    for kw in q_meta.get("exclude_keywords") or []:
+        if isinstance(kw, str) and _matches_keyword(title_text, kw):
+            return _pack(
+                PERTINENCE_EXCLUDED,
+                "excluded_keyword",
+                f"Domanda fuori contesto per questa specifica vulnerabilità (criterio '{kw}').",
+            )
+
+    return _pack(
+        PERTINENCE_PERTINENT,
+        "pertinent",
+        "Domanda pertinente per la valutazione di questa security issue.",
+    )
+
+
+def evaluate_all_triage_questions_pertinence(
+    tq_map,
+    vuln_record,
+    catalog_metrics,
+    base_metrics,
+    resolved_triage_family,
+    cm_pertinence_map,
+):
+    """Evaluate pertinence for every triage question in tq_map."""
+    return {
+        q_id: evaluate_triage_question_pertinence(
+            q_meta,
+            vuln_record,
+            catalog_metrics,
+            base_metrics,
+            resolved_triage_family,
+            cm_pertinence_map,
+        )
+        for q_id, q_meta in (tq_map or {}).items()
+        if isinstance(q_meta, dict) and q_id
+    }
 
 
 def load_triage_questions_map(tq_file=None):
@@ -1704,6 +2201,7 @@ def _build_applied_triage_factors(
     phase2_state,
     active_cm_ids,
     cm_map=None,
+    cm_pertinence_map=None,
 ):
     """Produce deterministic effect & justification descriptors for all resolved triage answers."""
     effective_cm_map = cm_map if isinstance(cm_map, dict) else load_countermeasures_map()
@@ -1774,20 +2272,37 @@ def _build_applied_triage_factors(
         else:
             # posture == "Mitigante"
             if linked_cms:
-                active_linked = [cid for cid in linked_cms if cid in active_cm_ids]
-                inactive_linked = [cid for cid in linked_cms if cid not in active_cm_ids]
-                if active_linked and not inactive_linked:
+                non_pertinent_linked = [
+                    cid
+                    for cid in linked_cms
+                    if isinstance(cm_pertinence_map, dict)
+                    and cid in cm_pertinence_map
+                    and not cm_pertinence_map[cid].get("is_pertinent", True)
+                ]
+                pertinent_linked = [cid for cid in linked_cms if cid not in non_pertinent_linked]
+                active_linked = [cid for cid in pertinent_linked if cid in active_cm_ids]
+                inactive_linked = [cid for cid in pertinent_linked if cid not in active_cm_ids]
+                if non_pertinent_linked and not pertinent_linked:
+                    effect = (
+                        f"Controllo collegato non pertinente per questa vulnerabilità "
+                        f"({', '.join(non_pertinent_linked)}: 0.0 variazione CVSS)"
+                    )
+                elif active_linked and not inactive_linked and not non_pertinent_linked:
                     effect = f"Controllo collegato attivo ({', '.join(active_linked)})"
-                elif not active_linked:
+                elif not active_linked and not non_pertinent_linked:
                     effect = (
                         f"Controllo collegato non attivo ({', '.join(inactive_linked)} disattivato: "
                         f"0.0 variazione CVSS)"
                     )
                 else:
-                    effect = (
-                        f"Controllo collegato attivo ({', '.join(active_linked)}); "
-                        f"non attivo ({', '.join(inactive_linked)})"
-                    )
+                    parts_eff = []
+                    if active_linked:
+                        parts_eff.append(f"Controllo collegato attivo ({', '.join(active_linked)})")
+                    if inactive_linked:
+                        parts_eff.append(f"non attivo ({', '.join(inactive_linked)})")
+                    if non_pertinent_linked:
+                        parts_eff.append(f"non pertinente ({', '.join(non_pertinent_linked)})")
+                    effect = "; ".join(parts_eff)
             elif not declared_mods:
                 effect = "Mitigante operativo (0.0 variazione CVSS)"
             else:
@@ -2130,6 +2645,58 @@ def compute_priority(
     }
 
 
+def _build_non_pertinent_countermeasures(non_pertinent_cms, cm_pertinence_map):
+    """Build neutral audit/UI descriptors for active Tab 3 controls that are non-pertinent (0.0 impact)."""
+    items = []
+    for cm in non_pertinent_cms:
+        cm_id = cm["id"]
+        cm_type = cm.get("type", "Preventive")
+        p_info = (cm_pertinence_map or {}).get(cm_id) or {}
+        reason = p_info.get("reason") or "Controllo non pertinente per questa vulnerabilità."
+        items.append({
+            "countermeasure": cm_id,
+            "name": cm.get("name", cm_id),
+            "type": cm_type,
+            "pertinence_status": p_info.get("status", PERTINENCE_OUT_OF_SCOPE),
+            "pertinence_reason_code": p_info.get("reason_code", "out_of_scope"),
+            "pertinence_reason": reason,
+            "effect": "Presente sull'asset — Non mitigante per questa security issue (0.0 variazione CVSS)",
+            "plain_effect": "Presente sull'asset — Non mitigante per questa security issue (0.0 impatto)",
+            "plain_effect_kind": "non_pertinent",
+            "justification": reason,
+        })
+    return items
+
+
+def _build_non_pertinent_triage_factors(non_pertinent_triage, tq_pertinence_map):
+    """Build neutral audit/UI descriptors for answered Tab 2 questions that are out of context (0.0 impact)."""
+    items = []
+    for q_meta, opt_meta in non_pertinent_triage:
+        q_id = q_meta["id"]
+        p_info = (tq_pertinence_map or {}).get(q_id) or {}
+        reason = p_info.get("reason") or "Domanda fuori contesto per questa vulnerabilità."
+        linked_cms = [
+            cid
+            for cid in (opt_meta.get("linked_countermeasures") or [])
+            if isinstance(cid, str) and cid
+        ]
+        items.append({
+            "question_id": q_id,
+            "question_title": q_meta["title"],
+            "answer_label": opt_meta["label"],
+            "posture": opt_meta.get("posture", "Neutro"),
+            "pertinence_status": p_info.get("status", PERTINENCE_OUT_OF_SCOPE),
+            "pertinence_reason_code": p_info.get("reason_code", "out_of_scope"),
+            "pertinence_reason": reason,
+            "effect": "Fuori contesto per questa security issue (0.0 variazione CVSS)",
+            "plain_effect": "Fuori contesto — 0.0 impatto su questa issue",
+            "plain_effect_kind": "non_pertinent",
+            "justification": reason,
+            "linked_countermeasures": linked_cms,
+        })
+    return items
+
+
 def calculate_real_risk(
     original_vector_str,
     active_countermeasures,
@@ -2139,16 +2706,51 @@ def calculate_real_risk(
     triage_questions_map=None,
     triage_family=None,
     priority_context=None,
+    vulnerability_id=None,
+    vulnerability_context=None,
 ):
     if not is_valid_cvss3_vector(original_vector_str):
         return {"error": f"Invalid CVSS Vector: {original_vector_str}"}
 
-    if catalog_vector_str is None:
-        effective_catalog_vector = original_vector_str
+    # Authoritative vulnerability context resolution (G6, G10)
+    resolved_vuln_record = None
+    pertinence_evaluated = False
+    pertinence_source = "legacy_unverified"
+    authoritative_triage_family = None
+
+    if vulnerability_id is not None:
+        if not isinstance(vulnerability_id, str) or len(vulnerability_id) > 256 or not vulnerability_id.strip():
+            return {"error": "Invalid vulnerability_id"}
+        resolved_vuln_record = resolve_vulnerability_by_id(vulnerability_id)
+        if resolved_vuln_record is None:
+            return {"error": "Unknown vulnerability_id"}
+        pertinence_evaluated = True
+        pertinence_source = "catalog_authoritative"
+        effective_catalog_vector = resolved_vuln_record["cvss_vector"]
+        authoritative_triage_family = resolve_triage_family(resolved_vuln_record)
+    elif vulnerability_context is not None:
+        if not isinstance(vulnerability_context, dict):
+            return {"error": "Invalid vulnerability_context"}
+        resolved_vuln_record = clean_vulnerability_record(vulnerability_context)
+        pertinence_evaluated = True
+        pertinence_source = "internal_context"
+        ctx_vec = resolved_vuln_record.get("cvss_vector")
+        if is_valid_cvss3_vector(ctx_vec):
+            effective_catalog_vector = ctx_vec
+        elif catalog_vector_str is not None:
+            if not is_valid_cvss3_vector(catalog_vector_str):
+                return {"error": f"Invalid catalog CVSS Vector: {catalog_vector_str}"}
+            effective_catalog_vector = catalog_vector_str
+        else:
+            effective_catalog_vector = original_vector_str
+        authoritative_triage_family = resolve_triage_family(resolved_vuln_record)
     else:
-        if not is_valid_cvss3_vector(catalog_vector_str):
-            return {"error": f"Invalid catalog CVSS Vector: {catalog_vector_str}"}
-        effective_catalog_vector = catalog_vector_str
+        if catalog_vector_str is None:
+            effective_catalog_vector = original_vector_str
+        else:
+            if not is_valid_cvss3_vector(catalog_vector_str):
+                return {"error": f"Invalid catalog CVSS Vector: {catalog_vector_str}"}
+            effective_catalog_vector = catalog_vector_str
 
     cvss_obj = CVSS3(original_vector_str)
     original_score = float(cvss_obj.base_score)
@@ -2184,12 +2786,29 @@ def calculate_real_risk(
     if triage_family is not None:
         if not isinstance(triage_family, str):
             return {"error": "Invalid triage_family"}
+        if pertinence_evaluated and triage_family and triage_family != authoritative_triage_family:
+            return {
+                "error": (
+                    f"triage_family '{triage_family}' does not match authoritative family "
+                    f"'{authoritative_triage_family}' for this vulnerability"
+                )
+            }
         if triage_family:
             for q_meta, _ in resolved_triage:
                 if q_meta.get("family") not in (triage_family, "generic"):
                     return {
                         "error": f"Question '{q_meta['id']}' does not belong to triage_family '{triage_family}'"
                     }
+
+    if pertinence_evaluated and authoritative_triage_family:
+        for q_meta, _ in resolved_triage:
+            if q_meta.get("family") not in (authoritative_triage_family, "generic"):
+                return {
+                    "error": (
+                        f"Question '{q_meta['id']}' does not belong to authoritative triage_family "
+                        f"'{authoritative_triage_family}'"
+                    )
+                }
 
     seen_cm_ids = set()
     unique_cm_ids = []
@@ -2198,7 +2817,58 @@ def calculate_real_risk(
             seen_cm_ids.add(cm_id)
             unique_cm_ids.append(cm_id)
     resolved_cms = [cm_map[cm_id] for cm_id in unique_cm_ids if cm_id in cm_map]
-    active_resolved_cm_ids = {cm["id"] for cm in resolved_cms}
+
+    effective_triage_family = (
+        authoritative_triage_family
+        if pertinence_evaluated
+        else (
+            triage_family
+            or (next(iter(non_generic_families)) if len(non_generic_families) == 1 else None)
+        )
+    )
+
+    # Authoritative pertinence evaluation & partitioning BEFORE Phase 1, Phase 2, Priority, and Coherence (G4, G5, G7, G10)
+    if pertinence_evaluated and resolved_vuln_record is not None:
+        countermeasure_pertinence = evaluate_all_countermeasures_pertinence(
+            cm_map, resolved_vuln_record, catalog_metrics, base_metrics
+        )
+        triage_question_pertinence = evaluate_all_triage_questions_pertinence(
+            tq_map,
+            resolved_vuln_record,
+            catalog_metrics,
+            base_metrics,
+            authoritative_triage_family,
+            countermeasure_pertinence,
+        )
+        pertinent_triage = [
+            pair
+            for pair in resolved_triage
+            if triage_question_pertinence.get(pair[0]["id"], {}).get("is_pertinent", False)
+        ]
+        non_pertinent_triage = [
+            pair
+            for pair in resolved_triage
+            if not triage_question_pertinence.get(pair[0]["id"], {}).get("is_pertinent", False)
+        ]
+        pertinent_cms = [
+            cm
+            for cm in resolved_cms
+            if countermeasure_pertinence.get(cm["id"], {}).get("is_pertinent", False)
+        ]
+        non_pertinent_cms = [
+            cm
+            for cm in resolved_cms
+            if not countermeasure_pertinence.get(cm["id"], {}).get("is_pertinent", False)
+        ]
+    else:
+        countermeasure_pertinence = {}
+        triage_question_pertinence = {}
+        pertinent_triage = list(resolved_triage)
+        non_pertinent_triage = []
+        pertinent_cms = list(resolved_cms)
+        non_pertinent_cms = []
+
+    active_pertinent_cm_ids = {cm["id"] for cm in pertinent_cms}
 
     def _baseline_val(env_key):
         if env_key in ("CR", "IR", "AR"):
@@ -2211,9 +2881,9 @@ def calculate_real_risk(
         p for p in parts if not p.startswith(ENVIRONMENTAL_PREFIXES + TEMPORAL_PREFIXES)
     ]
 
-    # PHASE 1: Aggravating factors from Tab 2 (commutative minimum-rank merge over Tab 1 baseline).
+    # PHASE 1: Aggravating factors from Tab 2 (ONLY pertinent answers; non-pertinent have guaranteed 0.0 impact).
     aggravated_metrics = {}
-    for _, opt_meta in resolved_triage:
+    for _, opt_meta in pertinent_triage:
         if opt_meta.get("posture") != "Aggravante":
             continue
         tci = opt_meta.get("triage_cvss_impact") or {}
@@ -2259,14 +2929,14 @@ def calculate_real_risk(
     is_triage_aggravated = len(aggravated_metrics) > 0
     triage_aggravation_delta = _round_delta(aggravated_score - original_score)
 
-    # PHASE 2: Direct Mitigante answers (Tab 2) + Preventive countermeasures (Tab 3) over phase1_state.
+    # PHASE 2: Direct Mitigante answers (pertinent Tab 2) + Preventive countermeasures (pertinent Tab 3) over phase1_state.
     phase1_state = {
         env_key: aggravated_metrics.get(env_key, _baseline_val(env_key))
         for env_key in CANONICAL_ENV_METRIC_ORDER
     }
     phase2_state = dict(phase1_state)
 
-    for _, opt_meta in resolved_triage:
+    for _, opt_meta in pertinent_triage:
         if opt_meta.get("posture") != "Mitigante":
             continue
         tci = opt_meta.get("triage_cvss_impact") or {}
@@ -2283,7 +2953,7 @@ def calculate_real_risk(
             if _is_strictly_stronger(rank_key, target_val, curr_val):
                 phase2_state[mod_key] = target_val
 
-    for cm in resolved_cms:
+    for cm in pertinent_cms:
         if cm.get("type") == "Detective":
             continue
         declared_mods = (cm.get("cvss_impact") or {}).get("modified_metrics") or {}
@@ -2334,28 +3004,35 @@ def calculate_real_risk(
     severity_rating = score_to_severity(real_risk_score)
     has_preventive_reduction = real_risk_score < aggravated_score
 
-    applied_mitigations = _build_applied_mitigations(resolved_cms, phase1_state, phase2_state)
+    applied_mitigations = _build_applied_mitigations(pertinent_cms, phase1_state, phase2_state)
     applied_triage_factors = _build_applied_triage_factors(
-        resolved_triage,
+        pertinent_triage,
         _baseline_val,
         aggravated_metrics,
         phase1_state,
         phase2_state,
-        active_resolved_cm_ids,
+        active_pertinent_cm_ids,
         cm_map=cm_map,
+        cm_pertinence_map=countermeasure_pertinence if pertinence_evaluated else None,
+    )
+    non_pertinent_countermeasures = _build_non_pertinent_countermeasures(
+        non_pertinent_cms, countermeasure_pertinence
+    )
+    non_pertinent_triage_factors = _build_non_pertinent_triage_factors(
+        non_pertinent_triage, triage_question_pertinence
     )
 
     effective_pr = _effective_metric(base_metrics, final_modified_metrics, "PR")
     triage_contributed_ac_h = any(
         opt_meta.get("posture") == "Mitigante"
         and ((opt_meta.get("triage_cvss_impact") or {}).get("modified_metrics") or {}).get("MAC") == "H"
-        for _, opt_meta in resolved_triage
+        for _, opt_meta in pertinent_triage
     )
     cm_contributed_eligible_ac_h = any(
         cm.get("type") != "Detective"
         and ((cm.get("cvss_impact") or {}).get("modified_metrics") or {}).get("MAC") == "H"
         and not ((cm.get("cvss_impact") or {}).get("priority_requires_authenticated_base") and effective_pr == "N")
-        for cm in resolved_cms
+        for cm in pertinent_cms
     )
     compensative_ac_h_eligible = triage_contributed_ac_h or cm_contributed_eligible_ac_h
 
@@ -2381,15 +3058,13 @@ def calculate_real_risk(
     countermeasure_delta = _round_delta(real_risk_score - aggravated_score)
     total_delta = _round_delta(real_risk_score - catalog_score)
 
-    effective_triage_family = triage_family or (
-        next(iter(non_generic_families)) if len(non_generic_families) == 1 else None
-    )
+    # Unified Coherence Axiom (G4 / FA-15): only pertinent Tab 2 answers & pertinent Tab 3 controls participate.
     coherence_warnings = evaluate_coherence_warnings(
         base_metrics=base_metrics,
         phase1_state=phase1_state,
         base_metric_changes=base_metric_changes,
-        resolved_triage=resolved_triage,
-        resolved_cms=resolved_cms,
+        resolved_triage=pertinent_triage,
+        resolved_cms=pertinent_cms,
         effective_triage_family=effective_triage_family,
     )
 
@@ -2416,6 +3091,13 @@ def calculate_real_risk(
         "total_delta": total_delta,
         "applied_mitigations": applied_mitigations,
         "applied_triage_factors": applied_triage_factors,
+        "non_pertinent_countermeasures": non_pertinent_countermeasures,
+        "non_pertinent_triage_factors": non_pertinent_triage_factors,
+        "countermeasure_pertinence": countermeasure_pertinence,
+        "triage_question_pertinence": triage_question_pertinence,
+        "pertinence_evaluated": pertinence_evaluated,
+        "pertinence_source": pertinence_source,
+        "resolved_triage_family": effective_triage_family,
         "action_priority": action_priority,
         "action_guidance": action_guidance,
         "priority_proposed": priority_result["proposed"],

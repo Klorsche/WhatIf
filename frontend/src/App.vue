@@ -54,6 +54,7 @@ const selectedSubmetrics = ref({
 
 // State: Technical Triage Questions Answers
 const triageAnswers = ref({})
+const showOutOfContextQuestions = ref(false)
 
 // State: Active Countermeasures (intentional manual state + 2. Domande Triage Ingegneria auto-activation overrides)
 const manualCMs = ref({})
@@ -189,58 +190,83 @@ const matchesKeyword = (haystack, keyword) => {
 
 const isValidCweCode = (cwe) => typeof cwe === 'string' && /^CWE-\d+$/i.test(cwe.trim())
 
-const PASS2_AMBIGUOUS_KEYWORDS = new Set(['password', 'credential', 'credentials'])
-const STORAGE_OR_UPLOAD_TITLE_RE = /\b(secrets?|storage|plain\s*text|plaintext|encryption|upload(?:ed)?|file\s+types?)\b/i
-
-// Detect Vulnerability Family for targeted technical questions (data-driven from technical_triage_questions.json)
-// Two-pass priority matching:
-// Pass 1 (high precision): match against valid CWE + vulnerability title.
-// Pass 2 (fallback): match against threat cleaned of parenthetical examples, excluding ambiguous keywords.
+// Authoritative Vulnerability Family from Backend (Single Source of Truth — IDEA-20 G10)
 const detectedFamily = computed(() => {
   if (!selectedVuln.value || typeof selectedVuln.value === 'string') return 'generic'
-  const families = technicalQuestionsData.value?.families
-  if (!families) return 'generic'
-
-  const vulnCwe = isValidCweCode(selectedVuln.value.cwe_id) ? selectedVuln.value.cwe_id.trim().toLowerCase() : ''
-  const vulnTitle = (selectedVuln.value.name || '').toLowerCase()
-  const pass1Text = [vulnCwe, vulnTitle].filter(Boolean).join(' ')
-
-  for (const [famKey, fam] of Object.entries(families)) {
-    if (famKey === 'generic') continue
-    const kws = fam.match_keywords || []
-    if (kws.some(kw => matchesKeyword(pass1Text, kw))) {
-      return famKey
-    }
-  }
-
-  const cleanedThreat = (selectedVuln.value.threat || '')
-    .replace(/\(\s*(?:e\.g\.|es\.|for example|ad es\.)[^)]*\)/gi, ' ')
-    .toLowerCase()
-
-  if (!cleanedThreat.trim()) return 'generic'
-
-  const isStorageOrUploadTitle = STORAGE_OR_UPLOAD_TITLE_RE.test(vulnTitle)
-
-  for (const [famKey, fam] of Object.entries(families)) {
-    if (famKey === 'generic') continue
-    if (famKey === 'auth_session' && isStorageOrUploadTitle) continue
-    const kws = (fam.match_keywords || []).filter(
-      kw => !PASS2_AMBIGUOUS_KEYWORDS.has((kw || '').trim().toLowerCase())
-    )
-    if (kws.some(kw => matchesKeyword(cleanedThreat, kw))) {
-      return famKey
-    }
-  }
-
+  const fromRisk = currentRisk.value?.resolved_triage_family
+  if (typeof fromRisk === 'string' && fromRisk) return fromRisk
+  const fromCatalog = selectedVuln.value.resolved_triage_family
+  if (typeof fromCatalog === 'string' && fromCatalog) return fromCatalog
   return 'generic'
 })
 
-// Active technical questions for the selected family
-const activeTechnicalQuestions = computed(() => {
+// Authoritative Backend Pertinence Maps (Single Source of Truth — IDEA-20 G7 & G10)
+const cmPertinenceMap = computed(() =>
+  (currentRisk.value?.pertinence_evaluated && currentRisk.value?.countermeasure_pertinence)
+    ? currentRisk.value.countermeasure_pertinence
+    : {}
+)
+
+const tqPertinenceMap = computed(() =>
+  (currentRisk.value?.pertinence_evaluated && currentRisk.value?.triage_question_pertinence)
+    ? currentRisk.value.triage_question_pertinence
+    : {}
+)
+
+const isCountermeasurePertinent = (cmId) => {
+  const info = cmPertinenceMap.value[cmId]
+  if (info && typeof info.is_pertinent === 'boolean') {
+    return info.is_pertinent
+  }
+  return true
+}
+
+const getCountermeasurePertinence = (cmId) => cmPertinenceMap.value[cmId] || null
+
+const isQuestionPertinent = (qId) => {
+  const info = tqPertinenceMap.value[qId]
+  if (info && typeof info.is_pertinent === 'boolean') {
+    return info.is_pertinent
+  }
+  return true
+}
+
+const getQuestionPertinence = (qId) => tqPertinenceMap.value[qId] || null
+
+// All candidate technical questions for the selected vulnerability (specific family + generic)
+const allCandidateTechnicalQuestions = computed(() => {
   if (!technicalQuestionsData.value || !technicalQuestionsData.value.families) return []
   const famKey = detectedFamily.value
-  const fam = technicalQuestionsData.value.families[famKey] || technicalQuestionsData.value.families['generic']
-  return fam ? fam.questions : []
+  const families = technicalQuestionsData.value.families
+  const famQuestions = (famKey !== 'generic' && families[famKey]?.questions) ? families[famKey].questions : []
+  const genQuestions = families['generic']?.questions || []
+  const seen = new Set()
+  const merged = []
+  for (const q of [...famQuestions, ...genQuestions]) {
+    if (q && q.id && !seen.has(q.id)) {
+      seen.add(q.id)
+      merged.push(q)
+    }
+  }
+  return merged
+})
+
+const pertinentTechnicalQuestions = computed(() =>
+  allCandidateTechnicalQuestions.value.filter(q => isQuestionPertinent(q.id))
+)
+
+const outOfContextTechnicalQuestions = computed(() =>
+  allCandidateTechnicalQuestions.value.filter(q => !isQuestionPertinent(q.id))
+)
+
+// Visible technical questions in Tab 2: pertinent by default (+ answered out-of-context, or all when toggle expanded)
+const activeTechnicalQuestions = computed(() => {
+  if (showOutOfContextQuestions.value) {
+    return allCandidateTechnicalQuestions.value
+  }
+  return allCandidateTechnicalQuestions.value.filter(
+    q => isQuestionPertinent(q.id) || Boolean(triageAnswers.value[q.id])
+  )
 })
 
 const activeFamilyName = computed(() => {
@@ -249,15 +275,16 @@ const activeFamilyName = computed(() => {
   return fam ? fam.name : 'Generale'
 })
 
-// Pure data-driven exclusion guard (reused by matchedCountermeasures and Tab 2 auto-activation)
+// Pure data-driven exclusion guard (consumes backend authoritative pertinence with pre-calc exclude_keywords fallback)
 const isCountermeasureExcludedForVuln = (cm) => {
   if (!cm || !selectedVuln.value || typeof selectedVuln.value === 'string') return false
-  const text = [
-    selectedVuln.value.name || '',
-    selectedVuln.value.threat || ''
-  ].join(' ').toLowerCase()
+  const info = cmPertinenceMap.value[cm.id]
+  if (info && typeof info.is_pertinent === 'boolean') {
+    return !info.is_pertinent
+  }
+  const titleText = (selectedVuln.value.name || selectedVuln.value.id || '').toLowerCase()
   const excludes = Array.isArray(cm.exclude_keywords) ? cm.exclude_keywords : []
-  return excludes.some(kw => matchesKeyword(text, kw))
+  return excludes.some(kw => matchesKeyword(titleText, kw))
 }
 
 const countermeasuresById = computed(() => {
@@ -270,38 +297,22 @@ const countermeasuresById = computed(() => {
   return map
 })
 
-// Data-driven pertinent countermeasures matching (real CWE-xxx + match_keywords from countermeasures.json)
+// Authoritative pertinent countermeasures from Backend response (IDEA-20 G7 — zero duplicated JS matching)
 const matchedCountermeasures = computed(() => {
   if (!selectedVuln.value || typeof selectedVuln.value === 'string') return []
-
-  const vulnCwe = isValidCweCode(selectedVuln.value.cwe_id) ? selectedVuln.value.cwe_id.trim().toUpperCase() : ''
-  const text = [
-    selectedVuln.value.name || '',
-    selectedVuln.value.threat || ''
-  ].join(' ').toLowerCase()
-
-  return countermeasures.value.filter(cm => {
-    // 0. Data-driven exclusion guard (evaluated before cwe_affinity and match_keywords)
-    if (isCountermeasureExcludedForVuln(cm)) return false
-
-    const affs = cm.cwe_affinity || []
-    // 1. Universal controls (e.g. Detective SIEM)
-    if (affs.some(a => a.trim().toLowerCase() === 'all')) return true
-
-    // 2. Exact CWE-xxx match when the vulnerability carries a real CWE code
-    if (vulnCwe && affs.some(a => isValidCweCode(a) && a.trim().toUpperCase() === vulnCwe)) {
-      return true
-    }
-
-    // 3. Data-driven keyword match exclusively from cm.match_keywords
-    const keywords = cm.match_keywords || []
-    return keywords.some(kw => matchesKeyword(text, kw))
-  })
+  if (currentRisk.value?.pertinence_evaluated) {
+    return countermeasures.value.filter(cm => isCountermeasurePertinent(cm.id))
+  }
+  return countermeasures.value.filter(cm => !isCountermeasureExcludedForVuln(cm))
 })
 
 const matchedCountermeasureIds = computed(() => new Set(matchedCountermeasures.value.map(cm => cm.id)))
 
-// Derived auto-activations from Tab 2 Mitigante answers (respecting exclude_keywords)
+const nonPertinentCountermeasureCount = computed(() =>
+  countermeasures.value.filter(cm => !matchedCountermeasureIds.value.has(cm.id)).length
+)
+
+// Derived auto-activations from Tab 2 Mitigante answers (IDEA-15 + IDEA-20 Opzione A: never auto-activate non-pertinent pair)
 const autoCMsEvaluationFromTab2 = computed(() => {
   const activeMap = {}
   const excludedByQuestion = {}
@@ -309,10 +320,11 @@ const autoCMsEvaluationFromTab2 = computed(() => {
     if (!opt || opt.posture !== 'Mitigante' || !Array.isArray(opt.linked_countermeasures)) {
       continue
     }
+    const questionPertinent = isQuestionPertinent(qId)
     for (const cmId of opt.linked_countermeasures) {
       const cm = countermeasuresById.value[cmId]
       if (!cm) continue
-      if (isCountermeasureExcludedForVuln(cm)) {
+      if (!questionPertinent || isCountermeasureExcludedForVuln(cm)) {
         if (!excludedByQuestion[qId]) excludedByQuestion[qId] = []
         if (!excludedByQuestion[qId].includes(cmId)) {
           excludedByQuestion[qId].push(cmId)
@@ -534,7 +546,13 @@ const calculationPayload = computed(() => {
       minimalAnswers[qId] = { label: ans.label }
     }
   }
+  const vulnId =
+    (typeof selectedVuln.value.sys_id === 'string' && selectedVuln.value.sys_id.trim()) ||
+    (typeof selectedVuln.value.source_id_raw === 'string' && selectedVuln.value.source_id_raw.trim()) ||
+    selectedVuln.value.id ||
+    selectedVuln.value.name
   return {
+    vulnerability_id: vulnId,
     cvss_vector: customVector.value,
     catalog_vector: selectedVuln.value.cvss_vector,
     triage_family: detectedFamily.value,
@@ -1216,6 +1234,12 @@ const avitNotesText = computed(() => {
       })
     : ['- Nessun riscontro specifico annotato in 2. Domande Triage Ingegneria.']
 
+  const nonPertinentFactors = Array.isArray(r.non_pertinent_triage_factors) ? r.non_pertinent_triage_factors : []
+  const nonPertinentTriageLines = nonPertinentFactors.map((f) => {
+    const reasonTxt = f.pertinence_reason ? ` — ${f.pertinence_reason}` : ''
+    return `- ${f.question_title}: ${f.answer_label} [Fuori contesto — 0.0 impatto su questa issue]${reasonTxt}`
+  })
+
   const mitigations = Array.isArray(r.applied_mitigations) ? r.applied_mitigations : []
   const cmLines = mitigations.length > 0
     ? mitigations.map((m) => {
@@ -1227,6 +1251,12 @@ const avitNotesText = computed(() => {
         return `- [${m.type}] ${m.name || m.countermeasure}${originTag} | ${effectTxt}${justTxt}`
       })
     : ['- Nessuna contromisura tecnica attiva in 3. Contromisure Pertinenti.']
+
+  const nonPertinentCms = Array.isArray(r.non_pertinent_countermeasures) ? r.non_pertinent_countermeasures : []
+  const nonPertinentCmLines = nonPertinentCms.map((m) => {
+    const reasonTxt = m.pertinence_reason ? ` — ${m.pertinence_reason}` : ''
+    return `- [${m.type}] ${m.name || m.countermeasure} [Presente sull'asset — Non mitigante per questa security issue · 0.0 impatto]${reasonTxt}`
+  })
 
   const coherenceLines = coherenceWarnings.value.map((w) => {
     const scopeTxt = coherenceScopeLabel(w.scope)
@@ -1260,6 +1290,14 @@ const avitNotesText = computed(() => {
     'CONTROMISURE PERTINENTI (3. Contromisure Pertinenti):',
     ...cmLines
   ]
+
+  if (nonPertinentTriageLines.length > 0) {
+    avitParts.push('', 'RISCONTRI TECNICI FUORI CONTESTO (0.0 IMPATTO SU QUESTA ISSUE):', ...nonPertinentTriageLines)
+  }
+
+  if (nonPertinentCmLines.length > 0) {
+    avitParts.push('', 'CONTROLLI PRESENTI SULL\'ASSET — NON MITIGANTI PER QUESTA ISSUE (0.0 IMPATTO):', ...nonPertinentCmLines)
+  }
 
   if (coherenceLines.length > 0) {
     avitParts.push('', 'VERIFICA COERENZA CROSS-TAB:', ...coherenceLines)
@@ -1297,6 +1335,20 @@ const copyMeetingSummary = () => {
         .join('\n')
     : '_Nessun chiarimento tecnico annotato._'
 
+  const nonPertinentFactors = Array.isArray(r.non_pertinent_triage_factors) ? r.non_pertinent_triage_factors : []
+  const nonPertinentTriageVerbaleSection = nonPertinentFactors.length > 0
+    ? `\n#### Riscontri Tecnici Annotati Fuori Contesto (0.0 Impatto):\n${nonPertinentFactors
+        .map(f => `- **${f.question_title}**: ${f.answer_label} — _Fuori contesto · 0.0 impatto su questa issue_ (${f.pertinence_reason || f.justification})`)
+        .join('\n')}\n`
+    : ''
+
+  const nonPertinentCms = Array.isArray(r.non_pertinent_countermeasures) ? r.non_pertinent_countermeasures : []
+  const nonPertinentCmVerbaleSection = nonPertinentCms.length > 0
+    ? `\n#### Controlli Presenti sull'Asset — Non Mitiganti per Questa Issue (0.0 Impatto):\n${nonPertinentCms
+        .map(m => `- **[${m.type}] ${m.name || m.countermeasure}**: _Presente sull'asset — Non mitigante per questa security issue (0.0 impatto)_ (${m.pertinence_reason || m.justification})`)
+        .join('\n')}\n`
+    : ''
+
   const profileLinesText = tab1ProfileSummary.value
     .map(m =>
       m.modified
@@ -1333,7 +1385,9 @@ const copyMeetingSummary = () => {
 
   const auditTechnicalEffects = [
     ...appliedFactors.map(f => `- [Triage] ${f.question_title} (${f.answer_label}): \`${f.effect}\``),
-    ...r.applied_mitigations.map(m => `- [${m.countermeasure}] ${m.name || m.countermeasure}: \`${m.effect}\``)
+    ...r.applied_mitigations.map(m => `- [${m.countermeasure}] ${m.name || m.countermeasure}: \`${m.effect}\``),
+    ...nonPertinentFactors.map(f => `- [Triage · Fuori contesto] ${f.question_title} (${f.answer_label}): \`${f.effect}\``),
+    ...nonPertinentCms.map(m => `- [${m.countermeasure} · Fuori contesto] ${m.name || m.countermeasure}: \`${m.effect}\``)
   ]
   const auditEffectsBlock = auditTechnicalEffects.length > 0
     ? `\n\n**Dettaglio Effetti Tecnici Raw (Audit):**\n${auditTechnicalEffects.join('\n')}`
@@ -1397,7 +1451,7 @@ ${triageText}
 
 #### Contromisure Tecniche Applicate:
 ${mitigationsText}
-${coherenceVerbaleSection}
+${nonPertinentTriageVerbaleSection}${nonPertinentCmVerbaleSection}${coherenceVerbaleSection}
 #### Dettaglio Tecnico & Audit CVSS:
 _Uso interno di audit — non copiare sul Base Score di ServiceNow._
 ${vectorLines}
@@ -1428,6 +1482,7 @@ watch(selectedVuln, (newVal) => {
   highlightedMetric.value = ''
   cmFilterType.value = 'ALL'
   showAllCountermeasures.value = false
+  showOutOfContextQuestions.value = false
   showAuditDetail.value = false
   if (newVal && typeof newVal === 'object' && newVal.cvss_vector) {
     syncSubmetricsFromVector(newVal.cvss_vector)
@@ -1935,6 +1990,15 @@ onMounted(() => {
 
               <div class="flex flex-wrap items-center gap-2 self-start md:self-auto">
                 <button
+                  v-if="outOfContextTechnicalQuestions.length > 0"
+                  @click="showOutOfContextQuestions = !showOutOfContextQuestions"
+                  type="button"
+                  class="px-3 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer"
+                  :class="showOutOfContextQuestions ? 'bg-indigo-600 text-white border-indigo-500' : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700'"
+                >
+                  {{ showOutOfContextQuestions ? `Nascondi domande fuori contesto (${outOfContextTechnicalQuestions.length})` : `Mostra anche domande fuori contesto (${outOfContextTechnicalQuestions.length})` }}
+                </button>
+                <button
                   v-if="Object.keys(triageAnswers).length > 0"
                   @click="clearAllTriageAnswers"
                   type="button"
@@ -1981,7 +2045,8 @@ onMounted(() => {
               <div 
                 v-for="(q, qIdx) in activeTechnicalQuestions" 
                 :key="q.id"
-                class="p-4 bg-slate-900/80 border border-slate-800 rounded-xl space-y-3"
+                class="p-4 rounded-xl space-y-3 border"
+                :class="isQuestionPertinent(q.id) ? 'bg-slate-900/80 border-slate-800' : 'bg-slate-900/45 border-slate-700/70 border-dashed'"
               >
                 <!-- Title & Question to Ask -->
                 <div class="border-b border-slate-800 pb-2.5">
@@ -1989,14 +2054,21 @@ onMounted(() => {
                     <div class="flex flex-wrap items-center gap-2">
                       <span class="font-mono font-bold text-blue-400">Punto di Confronto #{{ qIdx + 1 }}</span>
                       <span
-                        v-if="questionGuidanceMap[q.id]?.verifies?.length"
+                        v-if="!isQuestionPertinent(q.id)"
+                        :title="getQuestionPertinence(q.id)?.reason || ''"
+                        class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-600"
+                      >
+                        Fuori contesto · 0.0 impatto
+                      </span>
+                      <span
+                        v-if="isQuestionPertinent(q.id) && questionGuidanceMap[q.id]?.verifies?.length"
                         :title="formatGuidanceTooltip(questionGuidanceMap[q.id].verifies)"
                         class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-950 text-sky-300 border border-sky-800"
                       >
                         {{ verifyHintLabel }} · {{ formatGuidanceSources(questionGuidanceMap[q.id].verifies) }}
                       </span>
                       <span
-                        v-if="questionGuidanceMap[q.id]?.warnings?.length"
+                        v-if="isQuestionPertinent(q.id) && questionGuidanceMap[q.id]?.warnings?.length"
                         :title="formatGuidanceTooltip(questionGuidanceMap[q.id].warnings)"
                         class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-800"
                       >
@@ -2014,6 +2086,12 @@ onMounted(() => {
                         Azzera risposta
                       </button>
                     </div>
+                  </div>
+                  <div
+                    v-if="!isQuestionPertinent(q.id) && getQuestionPertinence(q.id)?.reason"
+                    class="mb-2 px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700 text-[11px] text-slate-300 leading-snug"
+                  >
+                    <strong class="text-slate-200">Fuori contesto (0.0 impatto):</strong> {{ getQuestionPertinence(q.id).reason }} Puoi comunque annotare il riscontro per il Verbale senza incidere sullo score né generare alert di incoerenza.
                   </div>
                   <div
                     v-if="questionGuidanceMap[q.id]?.verifies?.length"
@@ -2126,9 +2204,9 @@ onMounted(() => {
                   </div>
                   <div
                     v-if="excludedAutoCMsFromTab2[q.id]?.length"
-                    class="mt-2 px-2.5 py-1.5 rounded-lg bg-amber-950/30 border border-amber-800/40 text-[11px] text-amber-300/90"
+                    class="mt-2 px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 text-[11px] text-slate-300"
                   >
-                    Nota: {{ getLinkedCountermeasureNames(excludedAutoCMsFromTab2[q.id]) }} non auto-attivata perché esclusa per questa tipologia di vulnerabilità.
+                    Nota: <strong class="text-slate-200">{{ getLinkedCountermeasureNames(excludedAutoCMsFromTab2[q.id]) }}</strong> non auto-attivata in Tab 3 perché fuori contesto / non mitigante per questa security issue (0.0 impatto). Se presente sull'asset puoi comunque tracciarla manualmente in 3. Contromisure Pertinenti.
                   </div>
                   <div
                     v-if="getWarningsForQuestion(q.id).length > 0"
@@ -2196,7 +2274,7 @@ onMounted(() => {
                   class="px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-all cursor-pointer"
                   :class="showAllCountermeasures ? 'bg-indigo-600 text-white border-indigo-500' : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'"
                 >
-                  {{ showAllCountermeasures ? `Catalogo completo (${countermeasures.length})` : `Mostra tutte (${countermeasures.length})` }}
+                  {{ showAllCountermeasures ? `Catalogo completo (${countermeasures.length})` : `Mostra anche non pertinenti (${nonPertinentCountermeasureCount})` }}
                 </button>
                 <div class="flex items-center gap-1 bg-slate-900 p-1 rounded-lg border border-slate-800">
                   <button 
@@ -2264,9 +2342,11 @@ onMounted(() => {
                 :key="cm.id"
                 class="p-4 rounded-xl border transition-all flex items-start justify-between gap-3"
                 :class="[
-                  isCMActive(cm.id)
-                    ? 'bg-slate-900 border-blue-500/80 shadow-md ring-1 ring-blue-500/30' 
-                    : 'bg-slate-900/50 border-slate-800 hover:border-slate-700'
+                  !matchedCountermeasureIds.has(cm.id)
+                    ? (isCMActive(cm.id) ? 'bg-slate-900/80 border-slate-500/80 border-dashed shadow-sm' : 'bg-slate-900/40 border-slate-800 border-dashed')
+                    : isCMActive(cm.id)
+                      ? 'bg-slate-900 border-blue-500/80 shadow-md ring-1 ring-blue-500/30'
+                      : 'bg-slate-900/50 border-slate-800 hover:border-slate-700'
                 ]"
               >
                 <div class="flex-1">
@@ -2285,10 +2365,11 @@ onMounted(() => {
                       Attivata da 2. Domande Triage Ingegneria
                     </span>
                     <span
-                      v-else-if="manualCMs[cm.id] && !matchedCountermeasureIds.has(cm.id)"
-                      class="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-800"
+                      v-else-if="!matchedCountermeasureIds.has(cm.id)"
+                      :title="getCountermeasurePertinence(cm.id)?.reason || ''"
+                      class="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-600"
                     >
-                      Aggiunta manualmente
+                      {{ isCMActive(cm.id) ? "Presente sull'asset · Non mitigante (0.0)" : "Fuori contesto · 0.0 impatto" }}
                     </span>
                     <span
                       v-if="countermeasureGuidanceMap[cm.id]?.dominantRelation === 'already_considered'"
@@ -2312,10 +2393,10 @@ onMounted(() => {
                   </h3>
 
                   <p
-                    v-if="manualCMs[cm.id] && !matchedCountermeasureIds.has(cm.id) && !isAutoActiveFromTab2(cm.id)"
-                    class="mt-1 text-[10px] text-amber-300/90 font-medium"
+                    v-if="!matchedCountermeasureIds.has(cm.id)"
+                    class="mt-1.5 px-2 py-1 rounded bg-slate-800/70 border border-slate-700 text-[10px] text-slate-300 leading-snug"
                   >
-                    Controllo fuori profilo — verificare applicabilità reale
+                    <strong class="text-slate-200">Controllo fuori profilo:</strong> {{ getCountermeasurePertinence(cm.id)?.reason || "Presente sull'asset ma non mitigante per questa security issue (0.0 impatto)." }}
                   </p>
 
                   <p class="text-xs text-slate-400 mt-1 leading-relaxed">{{ cm.description }}</p>
@@ -2672,6 +2753,32 @@ onMounted(() => {
                   <div v-else class="text-xs text-slate-500 italic p-3 bg-slate-950/40 rounded-lg border border-slate-800">
                     Nessuna contromisura tecnica attiva in 3. Contromisure Pertinenti.
                   </div>
+
+                  <!-- Non-Pertinent Countermeasures Tracked on Asset (0.0 impact — IDEA-20 G7) -->
+                  <div
+                    v-if="currentRisk.non_pertinent_countermeasures?.length > 0"
+                    class="pt-2.5 border-t border-slate-700/60 space-y-2"
+                  >
+                    <div class="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+                      <span>📌</span>
+                      <span>Presenti sull'asset — Non mitiganti per questa issue (0.0 impatto)</span>
+                    </div>
+                    <div class="space-y-1.5 max-h-[180px] overflow-y-auto pr-1">
+                      <div
+                        v-for="npm in currentRisk.non_pertinent_countermeasures"
+                        :key="`np-cm-${npm.countermeasure}`"
+                        class="p-2.5 bg-slate-900/50 rounded-lg border border-slate-700/70 border-dashed space-y-1"
+                      >
+                        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                          <span class="font-bold text-slate-200">{{ npm.name || npm.countermeasure }}</span>
+                          <span class="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-600">
+                            Fuori contesto · 0.0 impatto
+                          </span>
+                        </div>
+                        <p class="text-[11px] text-slate-400 leading-snug">{{ npm.pertinence_reason }}</p>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -2712,6 +2819,35 @@ onMounted(() => {
 
                 <div v-else class="text-xs text-slate-500 italic p-6 text-center bg-slate-950/40 rounded-xl border border-slate-800">
                   Nessuna domanda di triage annotata. Vai a 2. Domande Triage Ingegneria per consultare le domande specifiche per {{ activeFamilyName }}.
+                </div>
+
+                <!-- Non-Pertinent Triage Answers Annotated Out of Context (0.0 impact — IDEA-20 G10) -->
+                <div
+                  v-if="currentRisk.non_pertinent_triage_factors?.length > 0"
+                  class="pt-2.5 border-t border-slate-700/60 space-y-2"
+                >
+                  <div class="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+                    <span>📌</span>
+                    <span>Riscontri annotati fuori contesto — 0.0 impatto su questa issue</span>
+                  </div>
+                  <div class="space-y-1.5 max-h-[180px] overflow-y-auto pr-1">
+                    <div
+                      v-for="npf in currentRisk.non_pertinent_triage_factors"
+                      :key="`np-tf-${npf.question_id}`"
+                      class="p-2.5 bg-slate-900/50 rounded-lg border border-slate-700/70 border-dashed space-y-1"
+                    >
+                      <div class="flex flex-wrap items-start justify-between gap-2 text-xs">
+                        <div>
+                          <div class="text-[10px] text-slate-400 font-semibold">{{ npf.question_title }}</div>
+                          <span class="font-bold text-slate-200">{{ npf.answer_label }}</span>
+                        </div>
+                        <span class="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-600 shrink-0">
+                          Fuori contesto · 0.0 impatto
+                        </span>
+                      </div>
+                      <p class="text-[11px] text-slate-400 leading-snug">{{ npf.pertinence_reason }}</p>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -2851,7 +2987,7 @@ onMounted(() => {
 
                 <!-- Raw Technical Effects (Audit) -->
                 <div
-                  v-if="currentRisk.applied_triage_factors?.length > 0 || currentRisk.applied_mitigations?.length > 0"
+                  v-if="currentRisk.applied_triage_factors?.length > 0 || currentRisk.applied_mitigations?.length > 0 || currentRisk.non_pertinent_triage_factors?.length > 0 || currentRisk.non_pertinent_countermeasures?.length > 0"
                   class="p-3 bg-slate-950/70 rounded-xl border border-slate-800 space-y-1.5"
                 >
                   <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -2865,6 +3001,14 @@ onMounted(() => {
                     <li v-for="m in currentRisk.applied_mitigations" :key="`raw-cm-${m.countermeasure}`">
                       <span class="text-slate-300">[{{ m.countermeasure }}] {{ m.name || m.countermeasure }}:</span>
                       <span class="ml-1 text-slate-400">{{ m.effect }}</span>
+                    </li>
+                    <li v-for="npf in currentRisk.non_pertinent_triage_factors" :key="`raw-np-tf-${npf.question_id}`">
+                      <span class="text-slate-500">[Triage · Fuori contesto] {{ npf.question_title }} ({{ npf.answer_label }}):</span>
+                      <span class="ml-1 text-slate-500">{{ npf.effect }}</span>
+                    </li>
+                    <li v-for="npm in currentRisk.non_pertinent_countermeasures" :key="`raw-np-cm-${npm.countermeasure}`">
+                      <span class="text-slate-500">[{{ npm.countermeasure }} · Fuori contesto] {{ npm.name || npm.countermeasure }}:</span>
+                      <span class="ml-1 text-slate-500">{{ npm.effect }}</span>
                     </li>
                   </ul>
                 </div>

@@ -4,6 +4,17 @@
 
 ---
 
+## `IDEA-20` — Pertinenza Autorevole Tab 2 & Tab 3: "Vere Incoerenze" vs "Fuori Contesto" *(In Verifica sul Campo)*
+
+### Cosa è stato migliorato (in parole semplici)
+- **Separazione netta tra controlli/risposte pertinenti e fuori contesto (calcolata dal Backend)**: per ogni vulnerabilità selezionata, il motore valuta automaticamente quali domande di **`2. Domande Triage Ingegneria`** e quali contromisure di **`3. Contromisure Pertinenti`** incidono davvero sul vettore tecnico della issue e quali invece sono **fuori contesto**.
+- **Impatto `0.0` garantito e zero falsi allarmi sul fuori contesto**: puoi comunque annotare una risposta fuori contesto in Tab 2 o attivare in Tab 3 una difesa presente sull'asset (es. *Cifratura at Rest* su una *SQL Injection*, o *WAF* su un *IDOR*) per documentare quanto dichiarato da Ingegneria — il tool garantisce **impatto `0.0`** su punteggio e Priority Req. 20 e **non genera falsi alert di incoerenza**, distinguendoli nettamente dalle **vere incoerenze** (che continuano a scattare quando entrambi i lati sono pertinenti).
+- **UX pulita e simmetrica in Tab 2 e Tab 3**: le domande di triage fuori contesto restano nascoste di default dietro il pulsante **`Mostra anche domande fuori contesto (N)`** (esattamente come **`Mostra anche non pertinenti (N)`** in Tab 3), con badge neutro **`Fuori contesto · 0.0 impatto`**. Le risposte di Tab 2 fuori contesto non auto-attivano più contromisure non pertinenti in Tab 3.
+- **Tracciabilità separata in Tab 4, Verbale Markdown e Note AVIT**: i controlli *Presenti sull'asset — Non mitiganti per questa issue* e i riscontri *Fuori contesto* compaiono in sezioni neutre dedicate, senza mescolarsi alle mitigazioni o aggravanti effettive.
+- **Protezione anti-over-mitigation (2LoD)**: *IP Allowlist* è ora pertinente su tutte le vulnerabilità esposte di rete dove riduce la superficie d'attacco (es. SQLi, IDOR, Console Admin), ma automaticamente esclusa (`0.0`) su vettori client-side (`UI:R`, tutti gli XSS, CSRF, Clickjacking, CORS, Open Redirect), TLS/cleartext, at-rest/segreti, DNS/mail e supply-chain outbound.
+
+---
+
 ## `IDEA-19` — Controllo di Coerenza Cross-Tab (Tab 1 ↔ Tab 2 ↔ Tab 3) & Giustificazione Analista *(Validata)*
 
 ### Cosa è stato migliorato (in parole semplici)

@@ -2,6 +2,7 @@
   "families": {
     "xss": {
       "name": "Cross-Site Scripting (XSS)",
+      "allow_threat_fallback": false,
       "match_keywords": ["xss", "cross-site scripting", "cross site scripting", "script inclusion", "html injection", "output encoding", "cwe-79"],
       "description": "Iniezione di script nel contesto browser della vittima. L'impatto dipende dai cookie flag, dal contesto di reflection e dall'isolamento del dominio.",
       "questions": [
@@ -46,6 +47,7 @@
         {
           "id": "xss_cookie_flags",
           "title": "Protezione Token di Sessione (HttpOnly & SameSite)",
+          "exclude_keywords": ["cookie without httponly", "automated emails"],
           "question_to_ask": "I cookie di sessione applicativi e i token sensibili hanno i flag HttpOnly, Secure e SameSite (Lax/Strict) attivi?",
           "analyst_guidance": "Il rischio primario di un XSS è il furto di sessione via 'document.cookie'. Con HttpOnly attivo, JavaScript NON può leggere il cookie! L'impatto si riduce ad azioni sul DOM o redirect, smentendo l'impatto di 'Account Takeover immediato' spesso dichiarato dai pentester.",
           "options": [
@@ -84,6 +86,7 @@
         {
           "id": "xss_reflection_method",
           "title": "Vettore di Invocazione (GET vs POST / CSRF)",
+          "exclude_keywords": ["stored", "persistent", "dom based", "dom-based", "dom xss", "cookie without httponly", "automated emails"],
           "question_to_ask": "La reflection avviene tramite richiesta GET (linkabile direttamente nell'URL) o solo tramite richiesta POST con controlli anti-CSRF?",
           "analyst_guidance": "Un XSS in GET è a '1-click' (basta far cliccare un link). Un XSS in POST richiede di forzare un form submission o exploitare una concomitante mancanza di CSRF token. Se il metodo è POST e c'è anti-CSRF o Content-Type JSON, lo sfruttamento pratico è quasi nullo.",
           "options": [
@@ -122,6 +125,7 @@
         {
           "id": "xss_domain_isolation",
           "title": "Isolamento di Dominio (Sandbox / Multi-tenant)",
+          "exclude_keywords": ["automated emails"],
           "question_to_ask": "La pagina gira su un dominio isolato (es. 'sandbox.azienda.com' o tenant separato) o sul dominio principale (es. 'app.azienda.com') che gestisce dati core?",
           "analyst_guidance": "Se l'applicazione è isolata su un sottodominio sandbox privo di cookie del dominio genitore, un XSS non può toccare la sessione principale dell'utente sui servizi core.",
           "options": [
@@ -151,6 +155,7 @@
     },
     "sqli": {
       "name": "SQL / NoSQL Injection",
+      "allow_threat_fallback": false,
       "match_keywords": ["sql injection", "sqli", "nosql", "database injection", "cwe-89", "cwe-943"],
       "description": "Manipolazione della query verso il database. L'impatto reale dipende dai permessi dell'utente DB, da stacked queries e dalla segmentazione.",
       "questions": [
@@ -195,6 +200,8 @@
         {
           "id": "sqli_stacked_queries",
           "title": "Supporto a Stacked Queries & Multiple Statements",
+          "exclude_cwes": ["CWE-943"],
+          "exclude_keywords": ["nosql"],
           "question_to_ask": "Il driver del database e il connettore framework consentono l'esecuzione di query multiple separate da punto e virgola (;)?",
           "analyst_guidance": "Se il driver (es. PHP PDO senza emulazione, psycopg2) rifiuta le stacked queries, l'attaccante non può accodare una seconda query distruttiva (es. '; DROP TABLE...') ma può solo tentare di alterare la singola SELECT.",
           "options": [
@@ -262,6 +269,7 @@
     },
     "ssrf": {
       "name": "Server-Side Request Forgery (SSRF)",
+      "allow_threat_fallback": false,
       "match_keywords": ["ssrf", "server-side request forgery", "server side request", "server side request forgery", "imds", "metadata service", "cwe-918"],
       "description": "Il server effettua richieste di rete arbitrarie per conto dell'attaccante. La gravità reale dipende dall'accesso a IMDS Cloud (169.254.169.254) e dalla segmentazione.",
       "questions": [
@@ -335,12 +343,13 @@
     },
     "auth_session": {
       "name": "Autenticazione, Sessioni & Brute Force",
-      "match_keywords": ["authentication", "broken authentication", "brute-force login", "brute force login", "password brute", "account takeover", "ato", "account lockout", "credential", "password", "login", "logins", "session fixation", "session cookie", "session token", "session timeout", "session hijacking", "session termination", "session handling", "jwt", "mfa", "oauth", "openid", "saml", "cwe-287", "cwe-307"],
+      "match_keywords": ["authentication", "broken authentication", "brute-force login", "brute force login", "password brute", "account takeover", "ato", "account lockout", "credential", "password", "login", "logins", "security questions", "session fixation", "session cookie", "session token", "session timeout", "session hijacking", "session termination", "session handling", "jwt", "mfa", "oauth", "openid", "saml", "cwe-287", "cwe-307", "cwe-308", "cwe-521", "cwe-640"],
       "description": "Problemi di gestione dell'identità, password guessing e robustezza dei token.",
       "questions": [
         {
           "id": "auth_mfa_enforced",
           "title": "Adozione dell'Autenticazione a Più Fattori (MFA)",
+          "pertinence_follows_countermeasure": "CTRL-MFA",
           "question_to_ask": "L'accesso all'applicazione o al portale richiede obbligatoriamente un secondo fattore (MFA/OTP/WebAuthn)?",
           "analyst_guidance": "Anche se una vulnerabilità consente il guessing delle password o se le credenziali sono state esposte, la presenza di un secondo fattore obbligatorio impedisce all'attaccante di finalizzare l'accesso. Attenzione: NON selezionare 'Nessun MFA (Solo Password Singola)' quando la vulnerabilità stessa consiste già nella mancanza di MFA (es. Missing MFA for Privileged Cloud Accounts), poiché il fattore è già riflesso nella profilazione base.",
           "options": [
@@ -379,6 +388,7 @@
         {
           "id": "auth_lockout_rate_limit",
           "title": "Account Lockout & Rate Limiting Attivi",
+          "pertinence_follows_countermeasure": "CTRL-RATE-LIMIT",
           "question_to_ask": "Esiste un blocco temporaneo dell'account (lockout) o un rate limiting (CAPTCHA / 5 tentativi per minuto) sui tentativi falliti?",
           "analyst_guidance": "Se il pentester riporta 'Mancanza di blocco account', chiedi se c'è un rate limit applicativo o su WAF/API Gateway che rallenta o blocca l'attacco distribuito.",
           "options": [
@@ -424,6 +434,9 @@
         {
           "id": "cloud_public_block",
           "title": "Policy di Protezione a Livello Account (es. S3 Block Public Access)",
+          "required_av": ["N", "A"],
+          "exclude_cwes": ["CWE-308", "CWE-778", "CWE-532"],
+          "exclude_keywords": ["outbound", "egress", "iam", "kms", "logging", "mfa", "multi-factor"],
           "question_to_ask": "A livello di account cloud generale (AWS Organization / Azure Policy), è attivo il blocco centralizzato degli accessi pubblici (es. S3 Block Public Access)?",
           "analyst_guidance": "Spesso uno scanner segnala un bucket come 'misconfigured', ma una Service Control Policy (SCP) o il Block Public Access a livello account sovrascrive la policy locale impedendo qualsiasi accesso anonimo da Internet.",
           "options": [
@@ -452,6 +465,7 @@
         {
           "id": "cloud_encryption",
           "title": "Cifratura dei Dati Archiviati (KMS / Customer-Managed Key)",
+          "pertinence_follows_countermeasure": "CTRL-ENC-REST",
           "question_to_ask": "I dati archiviati sono cifrati con chiavi gestite dal cliente (KMS con rotazione e policy di accesso restrittive)?",
           "analyst_guidance": "Anche in caso di download indebito dell'oggetto o volume disco, se la chiave KMS richiede autorizzazioni IAM specifiche, il payload è illeggibile.",
           "options": [
@@ -497,6 +511,114 @@
         {
           "id": "gen_reachability",
           "title": "Raggiungibilità di Rete Effettiva",
+          "required_av": ["N", "A"],
+          "exclude_cwes": [
+            "CWE-352",
+            "CWE-1021",
+            "CWE-942",
+            "CWE-346",
+            "CWE-1004",
+            "CWE-1275",
+            "CWE-319",
+            "CWE-295",
+            "CWE-300",
+            "CWE-326",
+            "CWE-327",
+            "CWE-328",
+            "CWE-614",
+            "CWE-598",
+            "CWE-256",
+            "CWE-308",
+            "CWE-311",
+            "CWE-312",
+            "CWE-313",
+            "CWE-494",
+            "CWE-522",
+            "CWE-532",
+            "CWE-552",
+            "CWE-778",
+            "CWE-798",
+            "CWE-922",
+            "CWE-613",
+            "CWE-384",
+            "CWE-601"
+          ],
+          "exclude_keywords": [
+            "dom based",
+            "dom-based",
+            "dom xss",
+            "tls",
+            "ssl",
+            "hsts",
+            "cleartext",
+            "clear text",
+            "unencrypted",
+            "certificate",
+            "cipher",
+            "cypher",
+            "pfs",
+            "at rest",
+            "insecure data storage",
+            "insecure secrets storage",
+            "password storage",
+            "hardcoded secrets",
+            "reused secrets",
+            "secrets leaked",
+            "exposed google api key",
+            "production data leakage",
+            "via network protocols",
+            "weak routing",
+            "firmware",
+            "waf bypass",
+            "csv injection",
+            "insecure logging",
+            "unencrypted logs",
+            "insufficient logging",
+            "no auditing or logging",
+            "dns",
+            "dnssec",
+            "spf",
+            "dkim",
+            "dmarc",
+            "e-mail spoofing",
+            "email spoofing",
+            "mail relay",
+            "mail functionality",
+            "automated emails",
+            "passwords emailed",
+            "ssh",
+            "smb",
+            "snmp",
+            "ntp",
+            "icmp",
+            "sip",
+            "tns listener",
+            "cookie without",
+            "cookie scoped",
+            "session timeout",
+            "session termination",
+            "session fixation",
+            "logout",
+            "clickjacking",
+            "csrf",
+            "cors",
+            "cross-domain",
+            "inline frame",
+            "frameable",
+            "content security policy",
+            "security-related http headers",
+            "client-side",
+            "rooted",
+            "jailbroken",
+            "flash",
+            "javascript library",
+            "javascript libraries",
+            "third party script",
+            "subresource integrity",
+            "xssi",
+            "xs-leak",
+            "autocomplete"
+          ],
           "question_to_ask": "L'endpoint segnalato richiede una rotta di rete diretta o si trova dietro reverse proxy, API gateway o filtri perimetrali?",
           "analyst_guidance": "Chiedere agli ingegneri l'esatto percorso di rete tra il client e il servizio vulnerabile per verificare se il payload del pentester passa inalterato o viene normalizzato.",
           "options": [
@@ -525,6 +647,8 @@
         {
           "id": "gen_account_provisioning",
           "title": "Provisioning degli Account Autenticati",
+          "required_av": ["N", "A"],
+          "required_pr": ["L", "H"],
           "question_to_ask": "L'autenticazione richiesta per sfruttare la vulnerabilità si basa su account che chiunque su Internet può ottenere (self-registration pubblica, account gratuiti o facilmente ottenibili) oppure su account assegnati e controllati dall'azienda?",
           "analyst_guidance": "Se la registrazione è aperta a chiunque, l'autenticazione non è una vera barriera: l'attaccante si crea l'account e la vulnerabilità è di fatto sfruttabile come se non servisse autenticazione (PR:N). Rilevante soprattutto quando il Base CVSS ha PR:L.",
           "options": [
@@ -553,6 +677,7 @@
         {
           "id": "gen_logging_alerting",
           "title": "Capacità di Rilevamento e Alerting dell'Anomalia",
+          "pertinence_follows_countermeasure": "CTRL-SIEM",
           "question_to_ask": "Se un attaccante invia payload malevoli contro questo endpoint, l'anomalia genera log strutturati e allerta il SOC/SIEM?",
           "analyst_guidance": "Un exploit non contrastato in silenzio è molto più pericoloso di un tentativo che fa scattare un blocco IP o un allarme entro 5 minuti.",
           "options": [

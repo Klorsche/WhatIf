@@ -20,6 +20,8 @@
       "name": "Web Application Firewall (WAF)",
       "category": "Sicurezza Perimetrale & Rete",
       "type": "Preventive",
+      "applicability_scope": "vuln_specific",
+      "required_av": ["N", "A"],
       "description": "Filtra e ispeziona il traffico HTTP/HTTPS a livello Layer 7, bloccando pattern di attacco noti, iniezioni di payload malevoli e anomalie prima del backend applicativo.",
       "technical_specification": "Dispositivo o servizio L7 interposto in modalità Reverse Proxy (es. AWS WAF, Cloudflare WAF, ModSecurity, F5 Advanced WAF). Esegue ispezione approfondita del payload HTTP/HTTPS (Headers, Cookie, Query String, Request Body decifrando TLS). Applica regole OWASP CRS (Core Rule Set), scoring basato su reputazione IP/ASN, analisi euristica dei caratteri speciali e virtual patching tempestivo per CVE note.",
       "cwe_affinity": [
@@ -27,39 +29,83 @@
         "XSS",
         "LFI",
         "RFI",
-        "Misconfiguration",
         "CWE-79",
         "CWE-89",
         "CWE-22",
         "CWE-94",
         "CWE-98",
         "CWE-78",
-        "CWE-943"
+        "CWE-943",
+        "CWE-611",
+        "CWE-776",
+        "CWE-90",
+        "CWE-93",
+        "CWE-444",
+        "CWE-643",
+        "CWE-913"
+      ],
+      "exclude_cwes": [
+        "CWE-319",
+        "CWE-295",
+        "CWE-300",
+        "CWE-326",
+        "CWE-327",
+        "CWE-614"
+      ],
+      "exclude_keywords": [
+        "dom based",
+        "dom-based",
+        "dom xss",
+        "waf bypass",
+        "automated emails",
+        "ssh",
+        "smb",
+        "snmp",
+        "dns",
+        "ntp",
+        "icmp",
+        "sip",
+        "tns listener",
+        "mail relay",
+        "cookie without httponly",
+        "client-side path traversal"
       ],
       "match_keywords": [
         "xss",
         "cross-site scripting",
         "html injection",
+        "output encoding",
+        "auto-escaping",
         "sql injection",
         "nosql injection",
         "xpath injection",
+        "ldap injection",
         "os command injection",
         "command injection",
         "remote command execution",
+        "apache solr injection",
         "lfi",
         "rfi",
         "local file inclusion",
         "path traversal",
+        "arbitrary file include",
+        "arbitrary file read",
+        "arbitrary file write",
+        "arbitrary file delete",
         "xxe",
         "xml external entity",
+        "xml entity expansion",
         "request smuggling",
         "desync",
         "host header",
         "cache poisoning",
         "http methods",
-        "url redirection",
-        "log injection",
-        "prompt injection"
+        "crlf injection",
+        "server side html rendering",
+        "generic input validation",
+        "weak data sanitization",
+        "prompt injection",
+        "chatml"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -81,17 +127,17 @@
       "name": "Network Segmentation & Microsegmentation",
       "category": "Sicurezza Perimetrale & Rete",
       "type": "Preventive",
+      "applicability_scope": "vuln_specific",
+      "required_av": ["N", "A"],
       "description": "Isola i carichi di lavoro e restringe i flussi di rete laterali tramite firewall interni, VLAN, policy di rete SDN o NetworkPolicy Kubernetes in logica Default-Deny.",
       "technical_specification": "Architettura di segmentazione L3/L4/L7 perimetrale e intra-datacenter. Include tabelle di routing ristrette, Access Control List (ACL), Cloud Security Groups, Network Security Policies container (Calico, Cilium eBPF) con logica zero-trust default-deny. Blocca completamente le comunicazioni East-West non autorizzate e il traffico egress verso destinazioni arbitrarie.",
       "cwe_affinity": [
         "Lateral Movement",
         "SSRF",
-        "Misconfiguration",
         "CWE-918",
-        "CWE-16",
-        "CWE-1188",
-        "CWE-1008",
-        "CWE-284"
+        "CWE-923",
+        "CWE-653",
+        "CWE-1008"
       ],
       "match_keywords": [
         "ssrf",
@@ -113,11 +159,14 @@
         "ntp",
         "service enumeration",
         "tns listener",
-        "recovery mode",
         "security group",
         "s3 bucket",
         "storage account",
-        "object storage"
+        "object storage",
+        "direct ip access"
+      ],
+      "exclude_keywords": [
+        "outbound security group"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -139,6 +188,8 @@
       "name": "Anti-DDoS Protection",
       "category": "Sicurezza Perimetrale & Rete",
       "type": "Preventive",
+      "applicability_scope": "vuln_specific",
+      "required_av": ["N", "A"],
       "description": "Piattaforma di scrubbing distribuito che assorbe e mitiga attacchi volumetrici L3/L4 e flooding applicativo L7 diretti a saturare la disponibilità del servizio.",
       "technical_specification": "Infrastruttura Anycast multi-terabit/s (es. AWS Shield Advanced, Cloudflare Magic Transit, Akamai Prolexic). Rileva flussi anomali (SYN floods, UDP amplification, DNS reflection, HTTP GET/POST flood) deviandoli verso centri di scrubbing con rate-limiting automatico, challenge crittografiche (JS challenge/CAPTCHA) e blocco perimetrale dei botnet.",
       "cwe_affinity": [
@@ -146,7 +197,8 @@
         "Resource Exhaustion",
         "CWE-400",
         "CWE-770",
-        "CWE-799"
+        "CWE-799",
+        "CWE-406"
       ],
       "match_keywords": [
         "denial of service",
@@ -155,6 +207,7 @@
         "resource exhaustion",
         "flood",
         "renegotiation",
+        "slow http",
         "mail functionality"
       ],
       "cvss_impact": {
@@ -176,16 +229,20 @@
       "name": "API Gateway con Schema Validation",
       "category": "Sicurezza Perimetrale & Rete",
       "type": "Preventive",
+      "applicability_scope": "vuln_specific",
+      "required_av": ["N", "A"],
       "description": "Centralizza l'esposizione delle API imponendo la validazione stretta dello schema (OpenAPI/JSON Schema), scartando payload malformati prima del routing al backend.",
       "technical_specification": "Gateway API enterprise (es. Kong, Apigee, Envoy, AWS API Gateway) configurato per validare obbligatoriamente ogni richiesta in entrata rispetto a un contratto OpenAPI 3.x strict. Esegue deserializzazione controllata, validazione di tipo (type checking), regex su pattern di stringa e rigetto categorico di campi addizionali non dichiarati (additionalProperties: false).",
       "cwe_affinity": [
         "Injection",
         "Mass Assignment",
-        "Improper Input Validation",
-        "CWE-20",
         "CWE-915",
-        "CWE-285",
-        "CWE-74"
+        "CWE-611",
+        "CWE-776",
+        "CWE-444"
+      ],
+      "exclude_keywords": [
+        "waf bypass"
       ],
       "match_keywords": [
         "overly exposed api",
@@ -193,13 +250,20 @@
         "api request",
         "api message",
         "rest api",
+        "google app engine api",
+        "web service",
         "swagger",
         "openapi",
         "graphql",
         "mass assignment",
         "http methods",
         "request smuggling",
-        "desync"
+        "desync",
+        "xxe",
+        "xml external entity",
+        "xml entity expansion",
+        "generic input validation",
+        "insecure api response"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -220,33 +284,39 @@
       "name": "Multi-Factor Authentication (MFA)",
       "category": "Identità e Accessi (IAM)",
       "type": "Preventive",
+      "applicability_scope": "vuln_specific",
       "description": "Richiede due o più fattori indipendenti di verifica (knowledge, possession, inherence) per concedere l'autenticazione ai sistemi.",
       "technical_specification": "Integrazione IdP aziendale con standard FIDO2 / WebAuthn, hardware security keys (YubiKey), push notification con number matching e TOTP RFC 6238. Valutazione del rischio contestuale (Adaptive Risk-based Authentication) basata su geolocalizzazione, device health compliance e machine identity. Esclusione tassativa di SMS ed email come fattori primari.",
       "cwe_affinity": [
         "Broken Authentication",
         "Credential Stuffing",
         "Brute Force",
-        "CWE-287",
-        "CWE-306",
         "CWE-307",
-        "CWE-798",
-        "CWE-522"
+        "CWE-521",
+        "CWE-522",
+        "CWE-1392"
+      ],
+      "exclude_cwes": [
+        "CWE-308",
+        "CWE-306"
       ],
       "match_keywords": [
         "broken authentication",
         "weak authentication",
         "authentication bypass",
-        "no web service authentication",
-        "multi-factor authentication",
-        "mfa",
-        "multi-factor",
         "credential stuffing",
         "account lockout",
+        "account takeover",
         "default credential",
+        "weak password",
+        "password complexity",
+        "passwords are not case sensitive",
+        "password history",
+        "password change",
+        "security questions",
         "oauth",
         "openid",
         "saml",
-        "impersonation",
         "brute-force login",
         "password brute"
       ],
@@ -265,11 +335,21 @@
       },
       "control_differentiation_note": "Preventive: Nega l'emissione del token di sessione autenticata in mancanza del secondo fattore valido.",
       "exclude_keywords": [
-        "multi-factor authentication brute",
+        "multi-factor authentication",
+        "missing mfa",
         "mfa brute",
         "2fa brute",
         "reusable multi-factor",
-        "reusable mfa"
+        "reusable mfa",
+        "recaptcha",
+        "password hash disclosure",
+        "password hashes displayed",
+        "passwords emailed",
+        "password reset",
+        "unmasked password",
+        "password storage",
+        "password sent using get",
+        "reused secrets"
       ]
     },
     {
@@ -277,31 +357,29 @@
       "name": "Privileged Access Management (PAM)",
       "category": "Identità e Accessi (IAM)",
       "type": "Preventive",
+      "applicability_scope": "vuln_specific",
       "description": "Gestisce, isola e ruota dinamicamente le credenziali degli account privilegiati (root, admin, service accounts) tramite vaulting e accessi Just-in-Time.",
       "technical_specification": "Piattaforma PAM (CyberArk, HashiCorp Vault, BeyondTrust) con vaulting crittografato delle credenziali amministrative, rotazione automatica ad ogni utilizzo (one-time passwords), generazione di credenziali effimere Just-In-Time (JIT) correlate a ticket di autorizzazione, e broker di sessione isolata (jump-host con registrazione video/keystroke).",
       "cwe_affinity": [
         "Privilege Escalation",
-        "Broken Authentication",
-        "Misconfiguration",
         "CWE-250",
         "CWE-269",
-        "CWE-732",
-        "CWE-284",
         "CWE-266"
       ],
       "match_keywords": [
         "privilege escalation",
         "excessive privileges",
+        "privileged roles",
         "root login",
         "administration console",
         "default credential",
-        "impersonation",
-        "recovery mode",
         "hardcoded secrets",
         "reused secrets",
-        "ssh",
         "iam role",
         "privileged cloud"
+      ],
+      "exclude_keywords": [
+        "recovery mode"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -322,6 +400,8 @@
       "name": "Anti-Bruteforce & Rate Limiting",
       "category": "Identità e Accessi (IAM)",
       "type": "Preventive",
+      "applicability_scope": "vuln_specific",
+      "required_av": ["N", "A"],
       "description": "Limita la frequenza di invocazione delle richieste entro finestre temporali definite, contrastando attacchi di forza bruta, credential stuffing e abuse.",
       "technical_specification": "Algoritmi di throttling distribuito (Token Bucket / Sliding Window Counter su cluster Redis o ingress Nginx/Envoy). Monitora e applica soglie restrittive su metriche composite (IP sorgente, user-agent, username, API token), attivando risposte HTTP 429 Too Many Requests, exponential backoff forzato e blocchi temporanei via tarpit.",
       "cwe_affinity": [
@@ -330,22 +410,27 @@
         "Brute Force",
         "CWE-307",
         "CWE-799",
-        "CWE-400"
+        "CWE-400",
+        "CWE-521",
+        "CWE-204"
       ],
       "match_keywords": [
         "brute force",
-        "brute-force login",
+        "brute-force",
+        "brute-forcing",
         "credential stuffing",
         "rate limit",
         "lockout",
         "captcha",
+        "recaptcha",
         "enumeration",
         "automated abuse",
-        "runtime abuse",
         "denial of service",
         "dos",
         "mail functionality",
-        "brute-forcing"
+        "weak password",
+        "password complexity",
+        "security questions"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -367,6 +452,7 @@
       "name": "Cifratura at Rest",
       "category": "Sicurezza Dati & Crittografia",
       "type": "Preventive",
+      "applicability_scope": "vuln_specific",
       "description": "Protegge i dati archiviati (database, filesystem, storage di backup e bucket) mediante crittografia forte con chiavi gestite in KMS/HSM dedicato.",
       "technical_specification": "Crittografia a livello di volume (dm-crypt/LUKS, BitLocker, AWS EBS KMS), Transparent Data Encryption (TDE) nei database engines e crittografia a livello di applicazione con algoritmi standard AES-256-GCM o ChaCha20-Poly1305. Gestione delle Customer Master Keys (CMK) in HSM certificato FIPS 140-2 Level 3 con envelope encryption e rotazione periodica.",
       "cwe_affinity": [
@@ -375,7 +461,21 @@
         "CWE-311",
         "CWE-312",
         "CWE-313",
-        "CWE-326"
+        "CWE-256",
+        "CWE-922",
+        "CWE-528",
+        "CWE-532"
+      ],
+      "exclude_cwes": [
+        "CWE-89",
+        "CWE-943",
+        "CWE-22",
+        "CWE-98",
+        "CWE-611",
+        "CWE-530",
+        "CWE-319",
+        "CWE-295",
+        "CWE-300"
       ],
       "match_keywords": [
         "stored in plain text",
@@ -386,11 +486,11 @@
         "insecure data storage",
         "insecure secrets storage",
         "password storage",
+        "user information storage",
         "application-level encryption",
-        "backup",
         "coredump",
-        "s3",
-        "bucket",
+        "unencrypted logs",
+        "s3 bucket",
         "production data leakage",
         "storage account",
         "object storage"
@@ -409,7 +509,10 @@
       },
       "control_differentiation_note": "Preventive: Impedisce matematicamente la lettura dei dati memorizzati su dischi, backup, snapshot o Object Storage con policy KMS dedicata a chiunque sia privo della chiave crittografica; non mitiga invece vulnerabilità di SQL Injection in cui le query vengono eseguite tramite il motore DB autenticato.",
       "exclude_keywords": [
-        "unmasked password"
+        "unmasked password",
+        "backup or unreferenced files",
+        "viewstate",
+        "wss message signing"
       ]
     },
     {
@@ -417,6 +520,8 @@
       "name": "Cifratura in Transit (TLS 1.2+ / mTLS)",
       "category": "Sicurezza Dati & Crittografia",
       "type": "Preventive",
+      "applicability_scope": "vuln_specific",
+      "required_av": ["N", "A"],
       "description": "Garantisce la confidenzialità e l'integrità dei dati scambiati tra client e server o tra microservizi interni attraverso canali crittografati sicuri.",
       "technical_specification": "Imposizione rigorosa di TLS 1.3 o TLS 1.2 hardened con sole cipher suites provviste di Perfect Forward Secrecy (PFS: ECDHE-RSA/ECDSA con AES-GCM o Poly1305). Disattivazione totale di SSLv3, TLS 1.0, TLS 1.1 e ciphers deboli (CBC, RC4). Adozione di mTLS (mutual TLS) con certificati X.509 emessi da CA interna e forzatura di HSTS (HTTP Strict Transport Security).",
       "cwe_affinity": [
@@ -424,8 +529,15 @@
         "Man-in-the-Middle",
         "CWE-319",
         "CWE-300",
-        "CWE-326",
-        "CWE-295"
+        "CWE-295",
+        "CWE-327",
+        "CWE-598",
+        "CWE-614"
+      ],
+      "exclude_keywords": [
+        "jwt",
+        "hashing algorithm",
+        "email address identified in ssl certificate"
       ],
       "match_keywords": [
         "tls",
@@ -447,7 +559,8 @@
         "perfect forward secrecy",
         "cypher",
         "cipher",
-        "ssh",
+        "weak ssh",
+        "wss message signing",
         "mitm",
         "man-in-the-middle",
         "cookie without secure",
@@ -480,38 +593,51 @@
       "name": "Firma Digitale / JWT Validation",
       "category": "Sicurezza Dati & Crittografia",
       "type": "Preventive",
+      "applicability_scope": "vuln_specific",
       "description": "Utilizza firme digitali asimmetriche o HMAC per garantire l'autenticità, l'integrità e la non ripudiabilità dei token di sessione e dei dati di payload.",
       "technical_specification": "Validazione crittografica obbligatoria di JSON Web Token (JWT/JWS RFC 7515) e firme digitali asimmetriche (RSASSA-PSS, Ed25519) o HMAC-SHA256. Verifica automatica di signature, expiration time (exp), audience (aud), issuer (iss) e rigetto immediato di algoritmi non ammessi (es. 'none' algorithm bypass).",
       "cwe_affinity": [
         "Data Tampering",
         "Insecure Deserialization",
-        "Broken Authentication",
         "CWE-345",
         "CWE-347",
         "CWE-353",
-        "CWE-287"
+        "CWE-494",
+        "CWE-502",
+        "CWE-565"
+      ],
+      "exclude_cwes": [
+        "CWE-598",
+        "CWE-552"
+      ],
+      "exclude_keywords": [
+        "csrf",
+        "time synchronization",
+        "weak routing",
+        "session token in url",
+        "jwt information disclosure",
+        "downloadable firmware"
       ],
       "match_keywords": [
         "jwt",
+        "json web token",
         "signature",
         "signing",
-        "tampering",
-        "integrity",
+        "data tampering",
         "deserialization",
         "sri",
         "subresource integrity",
         "firmware",
         "hmac",
         "cookie validation",
-        "csrf",
+        "viewstate mac",
         "oauth",
         "openid",
         "saml",
-        "spoofing",
         "dnssec",
         "session token",
         "random number",
-        "json web token"
+        "wss nonce"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -532,6 +658,7 @@
       "name": "Endpoint Detection and Response (EDR/XDR)",
       "category": "Sicurezza Endpoint & Workload",
       "type": "Detective",
+      "applicability_scope": "vuln_specific",
       "description": "Monitora costantemente host fisici, virtual machine e workload containerizzati rilevando anomalie comportamentali, esecuzioni sospette e movimenti laterali.",
       "technical_specification": "Agente kernel/user-space installato sui sistemi (CrowdStrike Falcon, SentinelOne, Microsoft Defender for Endpoint). Raccoglie telemetria continua su alberi di processi (process lineage), chiamate di sistema (Sysmon / eBPF), iniezioni di memoria (DLL injection, hollow processes), accessi ai registri, comandi shell anomali e connessioni di rete sospette, correlando gli eventi con la matrice MITRE ATT&CK.",
       "cwe_affinity": [
@@ -541,7 +668,10 @@
         "Lateral Movement",
         "CWE-78",
         "CWE-94",
-        "CWE-269"
+        "CWE-269",
+        "CWE-120",
+        "CWE-434",
+        "CWE-502"
       ],
       "match_keywords": [
         "malware",
@@ -553,7 +683,11 @@
         "lateral movement",
         "rooted",
         "jailbroken",
-        "binary protection"
+        "binary protection",
+        "arbitrary file write",
+        "arbitrary file include",
+        "antivirus",
+        "uploaded files"
       ],
       "cvss_impact": {
         "modified_metrics": {},
@@ -573,16 +707,18 @@
       "name": "OS & Container Hardening",
       "category": "Sicurezza Endpoint & Workload",
       "type": "Preventive",
+      "applicability_scope": "vuln_specific",
       "description": "Riduce la superficie di attacco disabilitando servizi superflui, imponendo profili restrittivi (seccomp, AppArmor, SELinux) ed eseguendo i processi in utenze a privilegi minimi.",
       "technical_specification": "Adozione sistematica di benchmark di sicurezza (CIS Benchmark, DISA STIG). Rimozione di interpreti e compiler dagli ambienti di runtime, filesystem di root montato in sola lettura (read-only rootfs), applicazione di profili seccomp per filtrare le syscall di sistema ammesse, kernel hardening con ASLR e DEP forzati, disabilitazione suid/sgid e divieto categorico di esecuzione con UID root (0).",
       "cwe_affinity": [
-        "Misconfiguration",
         "Privilege Escalation",
-        "CWE-16",
         "CWE-250",
         "CWE-269",
-        "CWE-732",
-        "CWE-276"
+        "CWE-276",
+        "CWE-378",
+        "CWE-528",
+        "CWE-215",
+        "CWE-120"
       ],
       "match_keywords": [
         "hardening",
@@ -591,6 +727,7 @@
         "coredump",
         "root login",
         "default applications",
+        "default pages",
         "tomcat",
         ".ht files",
         "buffer overflow",
@@ -599,7 +736,7 @@
         "kernel",
         "excessive privileges",
         "privilege escalation",
-        "ssh",
+        "weak ssh",
         "smb",
         "snmp",
         "ntp",
@@ -607,9 +744,15 @@
         "manifest",
         "temporary file",
         "binary protection",
+        "time synchronization",
+        "directory listings",
+        "swap file",
+        "osgi debugging",
+        "vulnerable software"
+      ],
+      "exclude_keywords": [
         "rooted",
-        "jailbroken",
-        "time synchronization"
+        "jailbroken"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -631,6 +774,7 @@
       "name": "Centralized Logging & SIEM Integration",
       "category": "Rilevamento",
       "type": "Detective",
+      "applicability_scope": "universal",
       "description": "Raccoglie, aggrega e correla log da molteplici fonti eterogenee per generare alert in tempo reale su pattern malevoli (IoC), anomalie e catene d'attacco.",
       "technical_specification": "Piattaforma SIEM/SOAR enterprise (Splunk, Microsoft Sentinel, Elastic SIEM, Google Chronicle). Raccolta log standardizzata (Syslog, WEC, CloudTrail, Web server logs), normalizzazione (schema OCSF/CIM), correlazione di eventi basata su regole SIGMA, threat intelligence feeds e motori UEBA per il rilevamento di deviazioni statistiche nel comportamento degli account.",
       "cwe_affinity": [
@@ -643,8 +787,7 @@
         "monitoring",
         "audit",
         "detection",
-        "enumeration",
-        "abuse"
+        "enumeration"
       ],
       "cvss_impact": {
         "modified_metrics": {},
@@ -664,16 +807,20 @@
       "name": "Content Security Policy (CSP)",
       "category": "Sicurezza Applicativa",
       "type": "Preventive",
+      "applicability_scope": "vuln_specific",
+      "required_av": ["N", "A"],
       "description": "Header di sicurezza HTTP che definisce le fonti attendibili per risorse esterne ed esecuzione script, neutralizzando gran parte degli attacchi XSS e data injection.",
       "technical_specification": "Header 'Content-Security-Policy' con policy restrittive (default-src 'self'; script-src 'self' 'nonce-...' strict-dynamic; object-src 'none'; base-uri 'self'; require-trusted-types-for 'script'). Impedisce l'esecuzione di codice JavaScript inline non firmato, l'uso di eval(), e blocca l'inclusione di frame da domini terzi malevoli.",
       "cwe_affinity": [
         "XSS",
-        "Data Injection",
         "Clickjacking",
         "CWE-79",
         "CWE-1021",
-        "CWE-116",
-        "CWE-74"
+        "CWE-829"
+      ],
+      "exclude_keywords": [
+        "cookie without httponly",
+        "automated emails"
       ],
       "match_keywords": [
         "cross-site scripting",
@@ -687,7 +834,8 @@
         "content security policy",
         "html injection",
         "sri",
-        "subresource integrity"
+        "subresource integrity",
+        "security-related http headers"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -708,18 +856,28 @@
       "name": "Runtime Application Self-Protection (RASP)",
       "category": "Sicurezza Applicativa",
       "type": "Preventive",
+      "applicability_scope": "vuln_specific",
       "description": "Agente integrato nel runtime applicativo (JVM, CLR, Node.js) che monitora e blocca gli exploit in memoria analizzando il flusso del codice in tempo reale.",
       "technical_specification": "Strumentazione bytecode / hook di runtime (es. Snyk AppRisk, Imperva RASP, Contrast Security). Si ancora ai punti critici di ingresso e uscita delle chiamate di sistema (interrogazioni SQL, manipolazione filesystem, deserializzazione di oggetti, invocazione di shell di comando), verificando la semantica dei dati prima dell'esecuzione vera e propria.",
       "cwe_affinity": [
         "Injection",
-        "XSS",
         "Insecure Deserialization",
         "RCE",
         "CWE-89",
         "CWE-78",
         "CWE-502",
         "CWE-94",
-        "CWE-917"
+        "CWE-917",
+        "CWE-611",
+        "CWE-776",
+        "CWE-943",
+        "CWE-90",
+        "CWE-643",
+        "CWE-98",
+        "CWE-22"
+      ],
+      "exclude_keywords": [
+        "client-side path traversal"
       ],
       "match_keywords": [
         "sql injection",
@@ -731,6 +889,7 @@
         "deserialization",
         "xxe",
         "xml external entity",
+        "xml entity expansion",
         "path traversal",
         "lfi",
         "rfi",
@@ -738,8 +897,11 @@
         "arbitrary file include",
         "arbitrary file read",
         "arbitrary file write",
+        "arbitrary file delete",
         "xpath injection",
-        "ldap injection"
+        "ldap injection",
+        "apache solr injection",
+        "php object injection"
       ],
       "cvss_impact": {
         "modified_metrics": {
@@ -760,6 +922,7 @@
       "name": "Prepared Statements (ORM / Parametrizzazione)",
       "category": "Sicurezza Applicativa",
       "type": "Preventive",
+      "applicability_scope": "vuln_specific",
       "description": "Separazione rigorosa tra la logica del comando SQL/NoSQL e i dati forniti dall'utente demandata al compilatore del driver database o all'ORM.",
       "technical_specification": "Utilizzo mandatorio di Prepared Statements nativi (JDBC PreparedStatement, PDO prepared queries, database binary protocol) o mapping relazionale a oggetti (Hibernate, Prisma, SQLAlchemy, Entity Framework) con parametri vincolati a tipi primitivi. Divieto assoluto di concatenazione di stringhe in costrutti di query dinamiche.",
       "cwe_affinity": [
@@ -773,7 +936,6 @@
         "sql injection",
         "nosql injection",
         "sqli",
-        "nosql",
         "database injection"
       ],
       "cvss_impact": {
@@ -796,50 +958,115 @@
       "name": "IP Allowlist (Restrizione Accesso per IP Sorgente)",
       "category": "Sicurezza Perimetrale & Rete",
       "type": "Preventive",
+      "applicability_scope": "network_exposure",
+      "required_av": ["N", "A"],
+      "exclude_catalog_metrics": {
+        "UI": ["R"]
+      },
+      "exclude_cwes": [
+        "CWE-79",
+        "CWE-352",
+        "CWE-1021",
+        "CWE-942",
+        "CWE-346",
+        "CWE-601",
+        "CWE-319",
+        "CWE-295",
+        "CWE-300",
+        "CWE-326",
+        "CWE-327",
+        "CWE-328",
+        "CWE-614",
+        "CWE-598",
+        "CWE-256",
+        "CWE-311",
+        "CWE-312",
+        "CWE-313",
+        "CWE-494",
+        "CWE-522",
+        "CWE-532",
+        "CWE-778",
+        "CWE-798",
+        "CWE-922",
+        "CWE-1004",
+        "CWE-1275",
+        "CWE-1426"
+      ],
       "description": "Limita la raggiungibilità di rete del servizio esclusivamente a un elenco ristretto e controllato di indirizzi IP sorgente autorizzati, bloccando a livello perimetrale qualsiasi connessione proveniente da Internet arbitrario.",
       "technical_specification": "Regole di filtraggio L3/L4 configurate su Firewall perimetrale, Load Balancer, Cloud Security Group o IP-set di WAF/API Gateway in logica Default-Deny sull'indirizzo IP sorgente reale della connessione TCP/IP (escludendo header HTTP falsificabili come X-Forwarded-For non fidati). Ammette esclusivamente indirizzi IP statici e dedicati appartenenti a perimetri controllati (egress aziendale, bastion host, management network o peering B2B contrattualizzati).",
       "cwe_affinity": [
-        "Improper Access Control",
-        "Exposure",
-        "Misconfiguration",
-        "CWE-284",
-        "CWE-285",
-        "CWE-668",
-        "CWE-200",
-        "CWE-923"
+        "Network Exposure"
       ],
       "match_keywords": [
         "ip allowlist",
         "ip whitelist",
-        "source ip",
-        "administration console",
-        "admin panel",
-        "management interface",
-        "management console",
-        "overly exposed service",
-        "overly exposed api",
-        "api endpoint",
-        "publicly accessible",
-        "public access",
-        "public visibility",
-        "security group",
-        "unrestricted inbound",
-        "no web service authentication",
-        "service enumeration",
-        "smb",
-        "snmp",
-        "tns listener",
-        "mail relay",
-        "s3 bucket",
-        "storage account",
-        "object storage",
-        "swagger",
-        "openapi",
-        "graphql"
+        "source ip"
       ],
       "exclude_keywords": [
         "outbound security group",
-        "egress"
+        "egress",
+        "dom based",
+        "dom-based",
+        "dom xss",
+        "cross-site scripting",
+        "xss",
+        "csrf",
+        "clickjacking",
+        "cors",
+        "cross-domain",
+        "open redirect",
+        "url redirection",
+        "url shortening",
+        "external links",
+        "tls",
+        "ssl",
+        "hsts",
+        "cleartext",
+        "clear text",
+        "unencrypted",
+        "certificate",
+        "cipher",
+        "cypher",
+        "pfs",
+        "dns",
+        "dnssec",
+        "spf",
+        "dkim",
+        "dmarc",
+        "e-mail spoofing",
+        "email spoofing",
+        "passwords emailed",
+        "mail functionality",
+        "automated emails",
+        "at rest",
+        "insecure data storage",
+        "insecure secrets storage",
+        "insecure password storage",
+        "hardcoded secrets",
+        "reused secrets",
+        "insecure secrets generation",
+        "secret information displayed",
+        "secrets leaked",
+        "exposed google api key",
+        "production data leakage",
+        "via network protocols",
+        "firmware update",
+        "missing repository checks",
+        "downloadable firmware",
+        "agent goal hijack",
+        "memory & context poisoning",
+        "human-agent trust",
+        "insecure logging",
+        "unencrypted logs",
+        "insufficient logging",
+        "no auditing or logging",
+        "cookie without secure",
+        "cookie without httponly",
+        "cookie without samesite",
+        "cookie scoped",
+        "rooted",
+        "jailbroken",
+        "client-side path traversal"
       ],
       "cvss_impact": {
         "modified_metrics": {

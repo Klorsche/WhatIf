@@ -15,6 +15,8 @@ from .engine import (
     load_cvss_submetrics,
     load_priority_matrix,
     load_triage_families,
+    load_vulnerability_catalog_index,
+    resolve_triage_family,
 )
 
 VULN_FILE = DATA_DIR / "sn_vul_app_vul_entry_cleaned.json"
@@ -31,7 +33,6 @@ def _load_json(path, default):
 
 @api_view(["GET"])
 def get_data(request):
-    raw_vulns = _load_json(VULN_FILE, {}).get("records", [])
     cms = _load_json(CM_FILE, {}).get("countermeasures", [])
     submetrics = load_cvss_submetrics()
     questions = _load_json(QUESTIONS_FILE, {})
@@ -45,10 +46,13 @@ def get_data(request):
     enriched_cms = enrich_countermeasures_for_api(cms, cm_map)
     enriched_tech_questions = enrich_triage_questions_for_api(tech_questions, cm_map)
 
+    vuln_index = load_vulnerability_catalog_index(VULN_FILE)
     valid_vulns = [
-        clean_vulnerability_record(v)
-        for v in raw_vulns
-        if is_valid_cvss3_vector(v.get("cvss_vector"))
+        {
+            **rec,
+            "resolved_triage_family": resolve_triage_family(rec, tech_questions),
+        }
+        for rec in vuln_index["records"]
     ]
 
     return Response({
@@ -90,6 +94,14 @@ def calculate_risk(request):
     catalog_vector = data.get("catalog_vector", None)
     triage_family = data.get("triage_family", None)
     priority_context = data.get("priority_context", None)
+    vulnerability_id = data.get("vulnerability_id", None)
+
+    # G6 / PO Decision #3: vulnerability_context is strictly internal Python-only in MVP
+    if "vulnerability_context" in data:
+        return Response(
+            {"error": "vulnerability_context is not accepted on HTTP API"},
+            status=400,
+        )
 
     if not vector:
         return Response({"error": "Missing cvss_vector"}, status=400)
@@ -144,6 +156,14 @@ def calculate_risk(request):
                 status=400,
             )
 
+    if vulnerability_id is not None:
+        if (
+            not isinstance(vulnerability_id, str)
+            or len(vulnerability_id) > 256
+            or not vulnerability_id.strip()
+        ):
+            return Response({"error": "Invalid vulnerability_id"}, status=400)
+
     result = calculate_real_risk(
         vector,
         active_cms,
@@ -151,6 +171,7 @@ def calculate_risk(request):
         catalog_vector_str=catalog_vector,
         triage_family=triage_family or None,
         priority_context=priority_context,
+        vulnerability_id=vulnerability_id.strip() if isinstance(vulnerability_id, str) else None,
     )
     if "error" in result:
         return Response(result, status=400)

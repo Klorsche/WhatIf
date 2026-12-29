@@ -14,22 +14,31 @@ from api.engine import (
     ENV_TO_RANK_KEY,
     METRIC_MITIGATION_RANK,
     MODIFIED_TO_BASE,
+    PERTINENCE_EXCLUDED,
+    PERTINENCE_OUT_OF_SCOPE,
+    PERTINENCE_PERTINENT,
     REQUIRED_BASE_METRICS,
     SUBMETRICS_FILE,
     calculate_real_risk,
     canonicalize_lookup_key,
     clean_vulnerability_record,
+    evaluate_all_countermeasures_pertinence,
+    evaluate_all_triage_questions_pertinence,
     get_default_fastweb_submetric,
     get_servicenow_roundtrip_keys,
     is_valid_cvss3_vector,
     load_countermeasures_map,
     load_cvss_submetrics,
     load_triage_questions_map,
+    load_vulnerability_catalog_index,
     normalize_cwe_id,
     normalize_fastweb_submetric_key,
+    parse_vector_to_dict,
     repair_mojibake,
     resolve_fastweb_cvss_profile,
     resolve_fastweb_submetric,
+    resolve_triage_family,
+    resolve_vulnerability_by_id,
     resolve_vulnerability_record,
     score_to_severity,
 )
@@ -77,61 +86,17 @@ def _is_valid_cwe(cwe):
 
 
 def _detect_triage_family(vuln, families):
-    """Mirror frontend App.vue detectedFamily computed property (two-pass matching)."""
-    vuln_cwe = vuln.get("cwe_id", "").strip().lower() if _is_valid_cwe(vuln.get("cwe_id")) else ""
-    vuln_title = (vuln.get("id") or "").lower()
-    pass1_text = " ".join(part for part in (vuln_cwe, vuln_title) if part)
-
-    for fam_key, fam in families.items():
-        if fam_key == "generic":
-            continue
-        if any(_matches_keyword(pass1_text, kw) for kw in fam.get("match_keywords", [])):
-            return fam_key
-
-    cleaned_threat = PAREN_EXAMPLE_RE.sub(" ", vuln.get("threat") or "").lower()
-    if not cleaned_threat.strip():
-        return "generic"
-
-    is_storage_or_upload = bool(STORAGE_OR_UPLOAD_TITLE_RE.search(vuln_title))
-
-    for fam_key, fam in families.items():
-        if fam_key == "generic":
-            continue
-        if fam_key == "auth_session" and is_storage_or_upload:
-            continue
-        kws = [
-            kw
-            for kw in fam.get("match_keywords", [])
-            if (kw or "").strip().lower() not in PASS2_AMBIGUOUS_KEYWORDS
-        ]
-        if any(_matches_keyword(cleaned_threat, kw) for kw in kws):
-            return fam_key
-
-    return "generic"
+    """Delegate to authoritative backend resolve_triage_family() (IDEA-20 G10)."""
+    return resolve_triage_family(vuln, {"families": families})
 
 
 def _match_countermeasures(vuln, countermeasures):
-    """Mirror frontend App.vue matchedCountermeasures computed property."""
-    vuln_cwe = vuln.get("cwe_id", "").strip().upper() if _is_valid_cwe(vuln.get("cwe_id")) else ""
-    text = f"{vuln.get('id') or ''} {vuln.get('threat') or ''}".lower()
-
-    matched_ids = set()
-    for cm in countermeasures:
-        excludes = cm.get("exclude_keywords")
-        if isinstance(excludes, list) and any(_matches_keyword(text, kw) for kw in excludes):
-            continue
-        affs = cm.get("cwe_affinity") or []
-        if any((a or "").strip().lower() == "all" for a in affs):
-            matched_ids.add(cm["id"])
-            continue
-        if vuln_cwe and any(
-            _is_valid_cwe(a) and a.strip().upper() == vuln_cwe for a in affs
-        ):
-            matched_ids.add(cm["id"])
-            continue
-        if any(_matches_keyword(text, kw) for kw in cm.get("match_keywords") or []):
-            matched_ids.add(cm["id"])
-    return matched_ids
+    """Delegate to authoritative backend evaluate_all_countermeasures_pertinence() (IDEA-20 G7)."""
+    cm_map = {cm["id"]: cm for cm in countermeasures if isinstance(cm, dict) and cm.get("id")}
+    vec = vuln.get("cvss_vector") or "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+    metrics = parse_vector_to_dict(vec)
+    pert = evaluate_all_countermeasures_pertinence(cm_map, vuln, metrics, metrics)
+    return {cid for cid, info in pert.items() if info.get("is_pertinent")}
 
 
 class DataIntegrityTests(SimpleTestCase):
@@ -2535,7 +2500,10 @@ class MatchingContractTests(SimpleTestCase):
         outbound_sg = _match_countermeasures(
             self.vulns_by_id["Unrestricted Outbound Security Group"], self.countermeasures
         )
-        self.assertTrue({"CTRL-NET-SEG", "CTRL-SIEM"}.issubset(outbound_sg))
+        # IDEA-20 G2: Unrestricted Outbound Security Group has catalog AV:L, so perimeter controls (required_av: N/A) are excluded
+        self.assertIn("CTRL-SIEM", outbound_sg)
+        self.assertNotIn("CTRL-NET-SEG", outbound_sg)
+        self.assertNotIn("CTRL-IP-ALLOWLIST", outbound_sg)
 
         priv_cloud_mfa = _match_countermeasures(
             self.vulns_by_id["Missing MFA for Privileged Cloud Accounts"], self.countermeasures
@@ -2620,6 +2588,33 @@ class FrontendContractTests(SimpleTestCase):
         self.assertNotIn("v-html", source)
         self.assertNotIn("CTRL-", source)
         self.assertNotIn("Riduzione", source)
+
+    def test_frontend_app_vue_idea20_authoritative_pertinence_contract(self):
+        """TC-UI-13: Static contract for IDEA-20 authoritative pertinence UI, Verbale/AVIT segregation, and hygiene."""
+        app_vue = BASE_DIR.parent / "frontend" / "src" / "App.vue"
+        if not app_vue.exists():
+            self.skipTest("frontend/src/App.vue not mounted inside backend container")
+
+        source = app_vue.read_text(encoding="utf-8")
+        for token in (
+            "vulnerability_id",
+            "resolved_triage_family",
+            "countermeasure_pertinence",
+            "triage_question_pertinence",
+            "non_pertinent_countermeasures",
+            "non_pertinent_triage_factors",
+            "showOutOfContextQuestions",
+            "Mostra anche domande fuori contesto",
+            "Fuori contesto · 0.0 impatto",
+            "Presente sull'asset",
+            "RISCONTRI TECNICI FUORI CONTESTO",
+            "CONTROLLI PRESENTI SULL'ASSET",
+        ):
+            self.assertIn(token, source)
+
+        self.assertNotIn("v-html", source)
+        self.assertNotIn("CTRL-", source)
+        self.assertNotIn("Forza Pertinente", source)
 
     def test_frontend_app_vue_idea15_tab2_sync_reset_and_aggravants(self):
         """TC-UI-09: Static check on frontend/src/App.vue for Idea 15 Tab 2 sync, reset controls, aggravants, and hygiene."""
@@ -3633,7 +3628,7 @@ class CoherenceRulesTestCase(SimpleTestCase):
         self.assertTrue(any(p.get("requires_free_text") for p in presets))
 
         rules = cfg.get("rules", [])
-        self.assertEqual(len(rules), 24)
+        self.assertEqual(len(rules), 25)
         seen_ids = set()
         valid_base_metrics = set(REQUIRED_BASE_METRICS)
         valid_scopes = {"tab1_tab2", "tab1_tab3", "tab2_tab3"}
@@ -3796,5 +3791,528 @@ class CoherenceRulesTestCase(SimpleTestCase):
         self.assertTrue(presets_by_id["perimeter_only"].get("exclude_when_reduces_risk"))
         self.assertTrue(presets_by_id["servicenow_baseline_kept"].get("exclude_when_reduces_risk"))
         self.assertTrue(presets_by_id["open_action_item"].get("is_action_item"))
+
+
+class AuthoritativePertinenceTests(SimpleTestCase):
+    """IDEA-20: Authoritative Backend Pertinence (Tab 2 & Tab 3), Unified Coherence Axiom & Guardrails G1..G11."""
+
+    def setUp(self):
+        self.client = APIClient()
+
+    def _vuln(self, query):
+        rec = resolve_vulnerability_by_id(query)
+        self.assertIsNotNone(rec, f"Catalog record not found: {query}")
+        return rec
+
+    def _vid(self, rec):
+        return (rec.get("sys_id") or "").strip() or rec["id"]
+
+    def test_g1_ip_allowlist_scope_and_anti_over_mitigation_guards(self):
+        """TC-PERT-01 (G1): CTRL-IP-ALLOWLIST pertinent on SQLi/IDOR (MAV:A), excluded (0.0) on XSS/UI:R/CSRF/Clickjacking/CORS/TLS/DNS/Egress."""
+        sqli = self._vuln("SQL Injection")
+        res_sqli = calculate_real_risk(
+            sqli["cvss_vector"],
+            ["CTRL-IP-ALLOWLIST"],
+            vulnerability_id=self._vid(sqli),
+        )
+        self.assertTrue(res_sqli["pertinence_evaluated"])
+        self.assertEqual(res_sqli["countermeasure_pertinence"]["CTRL-IP-ALLOWLIST"]["status"], PERTINENCE_PERTINENT)
+        self.assertIn("MAV:A", res_sqli["modified_vector"])
+        self.assertLess(res_sqli["real_risk_score"], res_sqli["original_score"])
+        self.assertEqual(len(res_sqli["applied_mitigations"]), 1)
+        self.assertEqual(res_sqli["non_pertinent_countermeasures"], [])
+
+        # Must be excluded with guaranteed 0.0 impact and zero Priority/SLA collapse on client-side, TLS, DNS, egress
+        excluded_cases = [
+            "DOM Based Cross-Site Scripting",
+            "Stored Cross-Site Scripting (XSS)",
+            "Reflected Cross-Site Scripting (XSS)",
+            "Cross-Site Request Forgery (CSRF)",
+            "Website Vulnerable to Clickjacking Attacks",
+            "CORS Configuration",
+            "Arbitrary URL Redirection",
+            "Weak TLS Configuration (Weak SSL/TLS Protocol, Cipher Suites, Parameters, etc.)",
+            "Clear Text Data Transmission (Unencrypted HTTP communications)",
+            "DNS Spoofing",
+            "Unrestricted Outbound Security Group",
+            "Insecure Logging",
+        ]
+        for title in excluded_cases:
+            rec = self._vuln(title)
+            baseline = calculate_real_risk(
+                rec["cvss_vector"], [], vulnerability_id=self._vid(rec)
+            )
+            with_ip = calculate_real_risk(
+                rec["cvss_vector"], ["CTRL-IP-ALLOWLIST"], vulnerability_id=self._vid(rec)
+            )
+            self.assertEqual(
+                with_ip["countermeasure_pertinence"]["CTRL-IP-ALLOWLIST"]["status"],
+                PERTINENCE_EXCLUDED,
+                f"Expected CTRL-IP-ALLOWLIST excluded on {title}",
+            )
+            self.assertEqual(with_ip["real_risk_score"], baseline["real_risk_score"], f"Score changed on {title}")
+            self.assertEqual(with_ip["action_priority"], baseline["action_priority"], f"Priority collapsed on {title}")
+            self.assertEqual(with_ip["applied_mitigations"], [])
+            self.assertEqual(len(with_ip["non_pertinent_countermeasures"]), 1)
+            self.assertEqual(with_ip["non_pertinent_countermeasures"][0]["countermeasure"], "CTRL-IP-ALLOWLIST")
+
+    def test_g2_required_av_and_no_positive_matching_on_threat(self):
+        """TC-PERT-02 (G2): Perimeter controls require AV in {N, A} (catalog OR Tab 1) and never match on narrative threat."""
+        local_rec = self._vuln("Missing Hardening Control")  # AV:L
+        res_local = calculate_real_risk(
+            local_rec["cvss_vector"],
+            ["CTRL-WAF", "CTRL-IP-ALLOWLIST", "CTRL-NET-SEG", "CTRL-API-GW", "CTRL-DDOS", "CTRL-ENC-TRANSIT", "CTRL-CSP", "CTRL-RATE-LIMIT"],
+            vulnerability_id=self._vid(local_rec),
+        )
+        for cid in ("CTRL-WAF", "CTRL-IP-ALLOWLIST", "CTRL-NET-SEG", "CTRL-API-GW", "CTRL-DDOS", "CTRL-ENC-TRANSIT", "CTRL-CSP", "CTRL-RATE-LIMIT"):
+            self.assertEqual(res_local["countermeasure_pertinence"][cid]["status"], PERTINENCE_EXCLUDED)
+        self.assertEqual(res_local["real_risk_score"], res_local["original_score"])
+        self.assertEqual(res_local["applied_mitigations"], [])
+        self.assertEqual(len(res_local["non_pertinent_countermeasures"]), 8)
+
+        # Synthetic record whose threat mentions 'SQL injection' and 'XSS', but title/CWE is unrelated IDOR
+        synthetic_vuln = {
+            "id": "Business Logic Price Abuse",
+            "cwe_id": "CWE-840",
+            "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+            "threat": "Unlike SQL injection or cross-site scripting (XSS), this flaw abuses pricing logic.",
+        }
+        res_syn = calculate_real_risk(
+            synthetic_vuln["cvss_vector"],
+            ["CTRL-WAF", "CTRL-PREP-STMT", "CTRL-CSP"],
+            vulnerability_context=synthetic_vuln,
+        )
+        for cid in ("CTRL-WAF", "CTRL-PREP-STMT", "CTRL-CSP"):
+            self.assertFalse(res_syn["countermeasure_pertinence"][cid]["is_pertinent"])
+        self.assertEqual(res_syn["real_risk_score"], res_syn["original_score"])
+
+    def test_g3_catalog_cleanup_enc_rest_waf_xxe_net_seg(self):
+        """TC-PERT-03 (G3): SQLi+ENC-REST=0.0, .bak+ENC-REST=0.0, DOM XSS+WAF=0.0, XXE/776->WAF/API-GW/RASP, NET-SEG vuln_specific."""
+        sqli = self._vuln("SQL Injection")
+        res_sqli_enc = calculate_real_risk(
+            sqli["cvss_vector"],
+            ["CTRL-ENC-REST", "CTRL-NET-SEG"],
+            vulnerability_id=self._vid(sqli),
+        )
+        self.assertEqual(res_sqli_enc["countermeasure_pertinence"]["CTRL-ENC-REST"]["status"], PERTINENCE_EXCLUDED)
+        self.assertEqual(res_sqli_enc["countermeasure_pertinence"]["CTRL-NET-SEG"]["status"], PERTINENCE_OUT_OF_SCOPE)
+        self.assertEqual(res_sqli_enc["real_risk_score"], res_sqli_enc["original_score"])
+        self.assertEqual(res_sqli_enc["applied_mitigations"], [])
+        self.assertEqual(len(res_sqli_enc["non_pertinent_countermeasures"]), 2)
+
+        bak = self._vuln("Backup or Unreferenced Files")
+        res_bak = calculate_real_risk(
+            bak["cvss_vector"], ["CTRL-ENC-REST"], vulnerability_id=self._vid(bak)
+        )
+        self.assertFalse(res_bak["countermeasure_pertinence"]["CTRL-ENC-REST"]["is_pertinent"])
+        self.assertEqual(res_bak["real_risk_score"], res_bak["original_score"])
+
+        dom_xss = self._vuln("DOM Based Cross-Site Scripting")
+        res_dom = calculate_real_risk(
+            dom_xss["cvss_vector"],
+            ["CTRL-WAF"],
+            {"xss_reflection_method": {"label": "Richiesta POST con Header Custom / JSON / Anti-CSRF"}},
+            vulnerability_id=self._vid(dom_xss),
+        )
+        self.assertEqual(res_dom["countermeasure_pertinence"]["CTRL-WAF"]["status"], PERTINENCE_EXCLUDED)
+        self.assertEqual(res_dom["triage_question_pertinence"]["xss_reflection_method"]["status"], PERTINENCE_EXCLUDED)
+        self.assertEqual(res_dom["real_risk_score"], res_dom["original_score"])
+
+        for xxe_title in ("XML External Entity Injection (XXE)", "XML Entity Expansion"):
+            rec = self._vuln(xxe_title)
+            res = calculate_real_risk(rec["cvss_vector"], [], vulnerability_id=self._vid(rec))
+            for cid in ("CTRL-WAF", "CTRL-API-GW", "CTRL-RASP"):
+                self.assertTrue(res["countermeasure_pertinence"][cid]["is_pertinent"], f"{cid} missing on {xxe_title}")
+            self.assertFalse(res["countermeasure_pertinence"]["CTRL-ENC-REST"]["is_pertinent"])
+
+    def test_g4_unified_coherence_axiom_and_coh_r21(self):
+        """TC-PERT-04 (G4): Coherence alerts fire iff all involved sides are pertinent; COH-R08 & COH-R21 on manual AV downgrade."""
+        # 1. SQLi + gen_reachability=Accesso Diretto + CTRL-WAF (both pertinent) -> COH-R17 fires
+        sqli = self._vuln("SQL Injection")
+        res_sqli = calculate_real_risk(
+            sqli["cvss_vector"],
+            ["CTRL-WAF"],
+            {"gen_reachability": {"label": "Accesso Diretto all'Applicativo"}},
+            vulnerability_id=self._vid(sqli),
+        )
+        self.assertIn("COH-R17", [w["id"] for w in res_sqli["coherence_warnings"]])
+
+        # 2. IDOR + gen_reachability=Accesso Diretto + CTRL-WAF (WAF out of scope) -> 0.0 impact & ZERO COH-R17
+        idor = self._vuln("Insecure Direct Object Reference")
+        res_idor = calculate_real_risk(
+            idor["cvss_vector"],
+            ["CTRL-WAF"],
+            {"gen_reachability": {"label": "Accesso Diretto all'Applicativo"}},
+            vulnerability_id=self._vid(idor),
+        )
+        self.assertEqual(res_idor["real_risk_score"], res_idor["original_score"])
+        self.assertNotIn("COH-R17", [w["id"] for w in res_idor["coherence_warnings"]])
+        self.assertEqual(len(res_idor["non_pertinent_countermeasures"]), 1)
+
+        # 3. Local AV:L issue + CTRL-WAF + gen_reachability=Reverse Proxy -> both non-pertinent, 0.0, ZERO COH-R08/COH-R21
+        local_rec = self._vuln("Missing Hardening Control")
+        res_local = calculate_real_risk(
+            local_rec["cvss_vector"],
+            ["CTRL-WAF"],
+            {"gen_reachability": {"label": "Dietro Reverse Proxy / Gateway con Normalizzazione"}},
+            vulnerability_id=self._vid(local_rec),
+        )
+        self.assertEqual(res_local["real_risk_score"], res_local["original_score"])
+        w_ids_local = [w["id"] for w in res_local["coherence_warnings"]]
+        self.assertNotIn("COH-R08", w_ids_local)
+        self.assertNotIn("COH-R21", w_ids_local)
+
+        # 4. SQLi (catalog AV:N) manually downgraded to AV:L in Tab 1 + CTRL-WAF + Reverse Proxy -> BOTH COH-R08 & COH-R21 fire!
+        sqli_av_l = sqli["cvss_vector"].replace("AV:N", "AV:L")
+        res_downgrade = calculate_real_risk(
+            sqli_av_l,
+            ["CTRL-WAF"],
+            {"gen_reachability": {"label": "Dietro Reverse Proxy / Gateway con Normalizzazione"}},
+            vulnerability_id=self._vid(sqli),
+        )
+        w_ids_down = [w["id"] for w in res_downgrade["coherence_warnings"]]
+        self.assertIn("COH-R08", w_ids_down)
+        self.assertIn("COH-R21", w_ids_down)
+
+    def test_g4_g9_mfa_symmetry_weak_password_and_missing_mfa(self):
+        """TC-PERT-05 (G4+G9): Weak Password (CWE-521) pertinent for MFA+COH-R13; Missing MFA / MFA Brute-Forcing excluded (0.0, no COH-R13)."""
+        weak_pwd = self._vuln("Weak Password Complexity Requirements")
+        res_wp = calculate_real_risk(
+            weak_pwd["cvss_vector"],
+            ["CTRL-MFA"],
+            {"auth_mfa_enforced": {"label": "Nessun MFA (Solo Password Singola)"}},
+            vulnerability_id=self._vid(weak_pwd),
+        )
+        self.assertEqual(res_wp["resolved_triage_family"], "auth_session")
+        self.assertTrue(res_wp["countermeasure_pertinence"]["CTRL-MFA"]["is_pertinent"])
+        self.assertTrue(res_wp["triage_question_pertinence"]["auth_mfa_enforced"]["is_pertinent"])
+        self.assertIn("COH-R13", [w["id"] for w in res_wp["coherence_warnings"]])
+
+        for mfa_issue in (
+            "Multi-Factor Authentication Not Used",
+            "Missing MFA for Privileged Cloud Accounts",
+            "Multi-Factor Authentication Brute-Forcing",
+        ):
+            rec = self._vuln(mfa_issue)
+            res = calculate_real_risk(
+                rec["cvss_vector"],
+                ["CTRL-MFA"],
+                {"auth_mfa_enforced": {"label": "Nessun MFA (Solo Password Singola)"}},
+                vulnerability_id=self._vid(rec),
+            )
+            self.assertEqual(res["countermeasure_pertinence"]["CTRL-MFA"]["status"], PERTINENCE_EXCLUDED, mfa_issue)
+            self.assertEqual(res["triage_question_pertinence"]["auth_mfa_enforced"]["status"], PERTINENCE_EXCLUDED, mfa_issue)
+            self.assertEqual(res["real_risk_score"], res["original_score"], mfa_issue)
+            self.assertEqual(res["aggravated_score"], res["original_score"], mfa_issue)
+            self.assertNotIn("COH-R13", [w["id"] for w in res["coherence_warnings"]], mfa_issue)
+
+        # CTRL-SIEM universal + gen_logging_alerting -> COH-R16 always active
+        res_siem = calculate_real_risk(
+            weak_pwd["cvss_vector"],
+            ["CTRL-SIEM"],
+            {"gen_logging_alerting": {"label": "Nessun Log dei Tentativi Falliti"}},
+            vulnerability_id=self._vid(weak_pwd),
+        )
+        self.assertIn("COH-R16", [w["id"] for w in res_siem["coherence_warnings"]])
+
+    def test_g5_partitioning_blocks_aggravation_mitigation_and_priority_drop(self):
+        """TC-PERT-06 (G5): Non-pertinent Tab 2 Aggravante & Tab 3 Preventive have 0.0 effect on scores & Priority Req. 20."""
+        nosql = self._vuln("NoSQL Injection")
+        res_nosql = calculate_real_risk(
+            nosql["cvss_vector"],
+            [],
+            {"sqli_stacked_queries": {"label": "Stacked Queries Abilitate"}},
+            vulnerability_id=self._vid(nosql),
+        )
+        self.assertEqual(res_nosql["triage_question_pertinence"]["sqli_stacked_queries"]["status"], PERTINENCE_EXCLUDED)
+        self.assertFalse(res_nosql["is_triage_aggravated"])
+        self.assertEqual(res_nosql["aggravated_score"], res_nosql["original_score"])
+        self.assertEqual(res_nosql["applied_triage_factors"], [])
+        self.assertEqual(len(res_nosql["non_pertinent_triage_factors"]), 1)
+
+        # IDOR (AV:N/PR:N/C:H/I:H/A:H -> P1 Emergency on corporate public) + non-pertinent CTRL-WAF (MAC:H)
+        # Must NOT drop Priority from P1 to P3!
+        idor = self._vuln("Insecure Direct Object Reference")
+        base_idor = calculate_real_risk(
+            idor["cvss_vector"],
+            [],
+            priority_context={"asset_type": "corporate", "exposure": "public"},
+            vulnerability_id=self._vid(idor),
+        )
+        waf_idor = calculate_real_risk(
+            idor["cvss_vector"],
+            ["CTRL-WAF"],
+            priority_context={"asset_type": "corporate", "exposure": "public"},
+            vulnerability_id=self._vid(idor),
+        )
+        self.assertEqual(base_idor["priority_final"]["id"], "emergency")
+        self.assertEqual(waf_idor["priority_final"]["id"], "emergency")
+        self.assertEqual(waf_idor["real_risk_score"], base_idor["real_risk_score"])
+
+    def test_g9_account_provisioning_and_inbound_vs_outbound_sg(self):
+        """TC-PERT-07 (G9): gen_account_provisioning follows catalog_PR OR tab1_PR; Inbound SG keeps cloud_public_block pertinent while Outbound SG excludes it."""
+        sqli = self._vuln("SQL Injection")  # AV:N/PR:N
+        res_pr_n = calculate_real_risk(
+            sqli["cvss_vector"],
+            [],
+            {"gen_account_provisioning": {"label": "Self-Registration Pubblica / Account Facilmente Ottenibili"}},
+            vulnerability_id=self._vid(sqli),
+        )
+        self.assertEqual(res_pr_n["triage_question_pertinence"]["gen_account_provisioning"]["status"], PERTINENCE_EXCLUDED)
+        self.assertFalse(res_pr_n["is_triage_aggravated"])
+
+        # Analyst updates Tab 1 to PR:L -> gen_account_provisioning becomes pertinent and aggravates MPR:N
+        sqli_pr_l = sqli["cvss_vector"].replace("PR:N", "PR:L")
+        res_pr_l = calculate_real_risk(
+            sqli_pr_l,
+            [],
+            {"gen_account_provisioning": {"label": "Self-Registration Pubblica / Account Facilmente Ottenibili"}},
+            vulnerability_id=self._vid(sqli),
+        )
+        self.assertEqual(res_pr_l["triage_question_pertinence"]["gen_account_provisioning"]["status"], PERTINENCE_PERTINENT)
+        self.assertTrue(res_pr_l["is_triage_aggravated"])
+
+        # Outbound SG vs Inbound SG
+        outbound_sg = self._vuln("Unrestricted Outbound Security Group")
+        res_out = calculate_real_risk(
+            outbound_sg["cvss_vector"],
+            [],
+            {"cloud_public_block": {"label": "Nessun Blocco Centralizzato"}},
+            vulnerability_id=self._vid(outbound_sg),
+        )
+        self.assertEqual(res_out["triage_question_pertinence"]["cloud_public_block"]["status"], PERTINENCE_EXCLUDED)
+        self.assertFalse(res_out["is_triage_aggravated"])
+
+        inbound_sg = {
+            "id": "Unrestricted Inbound Security Group",
+            "cwe_id": "CWE-923",
+            "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+        }
+        res_in = calculate_real_risk(
+            inbound_sg["cvss_vector"],
+            [],
+            {"cloud_public_block": {"label": "SCP / Account-Level Block Public Access Attivo"}},
+            vulnerability_context=inbound_sg,
+        )
+        self.assertEqual(res_in["resolved_triage_family"], "cloud_misconfig")
+        self.assertEqual(res_in["triage_question_pertinence"]["cloud_public_block"]["status"], PERTINENCE_PERTINENT)
+        self.assertLess(res_in["real_risk_score"], res_in["original_score"])
+
+    def test_g6_g10_http_api_hardening_and_backward_compatibility(self):
+        """TC-PERT-08 (G6+G10): HTTP API authoritative catalog_vector, fail-closed 400 on unknown ID/spoofing/vulnerability_context, legacy mode."""
+        # 1. GET /api/data/ exposes resolved_triage_family on all valid records
+        data_resp = self.client.get("/api/data/")
+        self.assertEqual(data_resp.status_code, 200)
+        vulns = data_resp.json()["vulnerabilities"]
+        self.assertEqual(len(vulns), 284)
+        self.assertTrue(all(v.get("resolved_triage_family") for v in vulns))
+
+        # 2. POST /api/calculate/ with vulnerability_id overrides spoofed catalog_vector
+        sqli = self._vuln("SQL Injection")
+        resp_ok = self.client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": sqli["cvss_vector"],
+                "catalog_vector": "CVSS:3.1/AV:P/AC:H/PR:H/UI:R/S:U/C:N/I:N/A:N",
+                "vulnerability_id": self._vid(sqli),
+                "active_countermeasures": ["CTRL-ENC-REST"],
+            },
+            format="json",
+        )
+        self.assertEqual(resp_ok.status_code, 200)
+        body = resp_ok.json()
+        self.assertTrue(body["pertinence_evaluated"])
+        self.assertEqual(body["pertinence_source"], "catalog_authoritative")
+        self.assertEqual(body["catalog_vector"], sqli["cvss_vector"])
+        self.assertEqual(body["resolved_triage_family"], "sqli")
+        self.assertEqual(len(body["countermeasure_pertinence"]), 17)
+        self.assertEqual(len(body["triage_question_pertinence"]), 16)
+
+        # 3. Unknown vulnerability_id -> HTTP 400 (fail-closed)
+        resp_400_id = self.client.post(
+            "/api/calculate/",
+            {"cvss_vector": sqli["cvss_vector"], "vulnerability_id": "nonexistent-sys-id-0000"},
+            format="json",
+        )
+        self.assertEqual(resp_400_id.status_code, 400)
+
+        # 4. vulnerability_context rejected on HTTP API (PO Decision #3)
+        resp_400_ctx = self.client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": sqli["cvss_vector"],
+                "vulnerability_context": {"id": "SQL Injection", "cwe_id": "CWE-89"},
+            },
+            format="json",
+        )
+        self.assertEqual(resp_400_ctx.status_code, 400)
+
+        # 5. Cross-family spoofing rejected with HTTP 400 (G10)
+        resp_400_fam = self.client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": sqli["cvss_vector"],
+                "vulnerability_id": self._vid(sqli),
+                "triage_family": "xss",
+            },
+            format="json",
+        )
+        self.assertEqual(resp_400_fam.status_code, 400)
+
+        # 6. Empty-sys_id Cloud record resolves cleanly by id
+        s3_rec = self._vuln("Publicly Accessible S3 Bucket")
+        resp_cloud = self.client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": s3_rec["cvss_vector"],
+                "vulnerability_id": s3_rec["id"],
+                "active_countermeasures": ["CTRL-ENC-REST"],
+            },
+            format="json",
+        )
+        self.assertEqual(resp_cloud.status_code, 200)
+        self.assertEqual(resp_cloud.json()["resolved_triage_family"], "cloud_misconfig")
+        self.assertTrue(resp_cloud.json()["countermeasure_pertinence"]["CTRL-ENC-REST"]["is_pertinent"])
+
+        # 7. Legacy mode (no vulnerability_id) backward compatible
+        resp_legacy = self.client.post(
+            "/api/calculate/",
+            {"cvss_vector": sqli["cvss_vector"], "active_countermeasures": ["CTRL-WAF"]},
+            format="json",
+        )
+        self.assertEqual(resp_legacy.status_code, 200)
+        self.assertFalse(resp_legacy.json()["pertinence_evaluated"])
+        self.assertEqual(resp_legacy.json()["pertinence_source"], "legacy_unverified")
+
+    def test_g8_g11_full_catalog_invariants_and_zero_hardcoded_ids(self):
+        """TC-PERT-09 (G8+G11): Full 284-record audit invariants, 1:1 symmetry, zero hardcoded CM/TQ IDs in engine.py."""
+        engine_src = (BASE_DIR / "api" / "engine.py").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"\bCTRL-[A-Z0-9-]+\b", engine_src), [])
+        tq_map = load_triage_questions_map()
+        for qid in tq_map:
+            self.assertNotIn(qid, engine_src, f"Hardcoded triage question ID in engine.py: {qid}")
+
+        cm_map = load_countermeasures_map()
+        idx = load_vulnerability_catalog_index()
+        recs = idx["records"]
+        self.assertEqual(len(recs), 284)
+
+        for rec in recs:
+            vid = self._vid(rec)
+            self.assertIsNotNone(resolve_vulnerability_by_id(vid))
+            m = parse_vector_to_dict(rec["cvss_vector"])
+            fam = resolve_triage_family(rec)
+            cm_p = evaluate_all_countermeasures_pertinence(cm_map, rec, m, m)
+            tq_p = evaluate_all_triage_questions_pertinence(tq_map, rec, m, m, fam, cm_p)
+
+            # CTRL-SIEM universal
+            self.assertTrue(cm_p["CTRL-SIEM"]["is_pertinent"])
+            # 1:1 symmetry for pertinence_follows_countermeasure
+            for qid, qm in tq_map.items():
+                fcm = qm.get("pertinence_follows_countermeasure")
+                if fcm and qm["family"] in (fam, "generic"):
+                    self.assertEqual(tq_p[qid]["status"], cm_p[fcm]["status"], f"{rec['id']} {qid} vs {fcm}")
+            # G1 invariant: CTRL-IP-ALLOWLIST never pertinent on UI:R or CWE-79/352/1021/319/326
+            if m.get("UI") == "R" or rec.get("cwe_id") in ("CWE-79", "CWE-352", "CWE-1021", "CWE-319", "CWE-326"):
+                self.assertFalse(
+                    cm_p["CTRL-IP-ALLOWLIST"]["is_pertinent"],
+                    f"G1 violation: CTRL-IP-ALLOWLIST pertinent on {rec['id']} ({rec.get('cwe_id')}, UI:{m.get('UI')})",
+                )
+
+    def test_security_architect_recalibrations_d1_to_d4_and_o1_to_o5(self):
+        """TC-PERT-10: Regression tests for Security Architect Gate 08 recalibrations D1..D4 & O1..O5."""
+        # D1: gen_reachability excluded on Hardcoded Secrets, Insecure Firmware Update, Password Storage (no P1 -> P3 drop)
+        for title in ("Hardcoded Secrets", "Insecure Firmware Update", "Insecure Password Storage"):
+            rec = self._vuln(title)
+            res = calculate_real_risk(
+                rec["cvss_vector"],
+                [],
+                {"gen_reachability": {"label": "Dietro Reverse Proxy / Gateway con Normalizzazione"}},
+                priority_context={"asset_type": "corporate", "exposure": "public"},
+                vulnerability_id=self._vid(rec),
+            )
+            self.assertEqual(res["triage_question_pertinence"]["gen_reachability"]["status"], PERTINENCE_EXCLUDED, title)
+            self.assertEqual(res["real_risk_score"], res["original_score"], title)
+
+        # D2: CTRL-IP-ALLOWLIST excluded on outbound firmware (CWE-494), Reused Secrets (CWE-522), Agent Goal Hijack
+        for title in (
+            "Insecure Firmware Update",
+            "Missing Repository Checks",
+            "Reused Secrets",
+            "Agent Goal Hijack — Kill chain multi-stage",
+            "Human-Agent Trust Exploitation",
+            "Memory & Context Poisoning",
+        ):
+            rec = self._vuln(title)
+            base_res = calculate_real_risk(
+                rec["cvss_vector"], [], priority_context={"asset_type": "corporate", "exposure": "public"}, vulnerability_id=self._vid(rec)
+            )
+            ip_res = calculate_real_risk(
+                rec["cvss_vector"], ["CTRL-IP-ALLOWLIST"], priority_context={"asset_type": "corporate", "exposure": "public"}, vulnerability_id=self._vid(rec)
+            )
+            self.assertEqual(ip_res["countermeasure_pertinence"]["CTRL-IP-ALLOWLIST"]["status"], PERTINENCE_EXCLUDED, title)
+            self.assertEqual(ip_res["action_priority"], base_res["action_priority"], title)
+
+        # D3: COH-R08 covers all 8 required_av perimeter controls on manual AV:N -> AV:L downgrade
+        ssrf = self._vuln("Server-Side Request Forgery")
+        res_ssrf_down = calculate_real_risk(
+            ssrf["cvss_vector"].replace("AV:N", "AV:L"),
+            ["CTRL-NET-SEG"],
+            vulnerability_id=self._vid(ssrf),
+        )
+        self.assertIn("COH-R08", [w["id"] for w in res_ssrf_down["coherence_warnings"]])
+
+        tls = self._vuln("Weak TLS Configuration (Weak SSL/TLS Protocol, Cipher Suites, Parameters, etc.)")
+        res_tls_down = calculate_real_risk(
+            tls["cvss_vector"].replace("AV:N", "AV:L"),
+            ["CTRL-ENC-TRANSIT"],
+            vulnerability_id=self._vid(tls),
+        )
+        self.assertIn("COH-R08", [w["id"] for w in res_tls_down["coherence_warnings"]])
+
+        # D4: Cookie Without HttpOnly excludes xss_cookie_flags (no self-contradiction); Generic Input Validation -> generic (not xss)
+        cookie_rec = self._vuln("Cookie Without HttpOnly Attribute")
+        res_cookie = calculate_real_risk(
+            cookie_rec["cvss_vector"],
+            [],
+            {"xss_cookie_flags": {"label": "HttpOnly e Secure Attivi"}},
+            vulnerability_id=self._vid(cookie_rec),
+        )
+        self.assertEqual(res_cookie["triage_question_pertinence"]["xss_cookie_flags"]["status"], PERTINENCE_EXCLUDED)
+        self.assertEqual(res_cookie["real_risk_score"], res_cookie["original_score"])
+
+        gen_val = self._vuln("Generic Input Validation for Web Applications")
+        self.assertEqual(resolve_triage_family(gen_val), "generic")
+
+        # O1/O2/O4/O5 checks
+        weak_sq = self._vuln("Weak Security Questions")
+        self.assertEqual(resolve_triage_family(weak_sq), "auth_session")
+        res_sq = calculate_real_risk(weak_sq["cvss_vector"], ["CTRL-MFA"], vulnerability_id=self._vid(weak_sq))
+        self.assertNotIn("COH-R09B", [w["id"] for w in res_sq["coherence_warnings"]])
+
+        out_sg = self._vuln("Unrestricted Outbound Security Group")
+        res_out_up = calculate_real_risk(
+            out_sg["cvss_vector"].replace("AV:L", "AV:N"),
+            ["CTRL-NET-SEG"],
+            vulnerability_id=self._vid(out_sg),
+        )
+        self.assertEqual(res_out_up["countermeasure_pertinence"]["CTRL-NET-SEG"]["status"], PERTINENCE_EXCLUDED)
+
+        # O4: padded vulnerability_id > 256 rejected before strip & static error message without input reflection
+        resp_pad = self.client.post(
+            "/api/calculate/",
+            {"cvss_vector": ssrf["cvss_vector"], "vulnerability_id": (" " * 300) + "abc"},
+            format="json",
+        )
+        self.assertEqual(resp_pad.status_code, 400)
+        resp_unk = self.client.post(
+            "/api/calculate/",
+            {"cvss_vector": ssrf["cvss_vector"], "vulnerability_id": "probe-unique-token-xyz"},
+            format="json",
+        )
+        self.assertEqual(resp_unk.status_code, 400)
+        self.assertNotIn("probe-unique-token-xyz", resp_unk.json().get("error", ""))
+
+
 
 

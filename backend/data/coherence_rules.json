@@ -1,7 +1,7 @@
 {
   "version": "1.0",
   "reason_min_chars": 20,
-  "anti_elusion_warning": "Attenzione: lasciare attiva la contromisura in Tab 3 continua a ridurre lo score contestualizzato e/o la Priority. Se il controllo non protegge realmente questo vettore, disattivala in Tab 3 invece di giustificarla.",
+  "anti_elusion_warning": "Attenzione: mantenere attiva questa selezione o contromisura continua a ridurre lo score contestualizzato e/o la Priority. Se il controllo non protegge realmente questo vettore, rimuovilo invece di giustificarlo.",
   "justification_presets": [
     {
       "id": "perimeter_only",
@@ -295,7 +295,16 @@
       "target_metric": "AV",
       "when": {
         "base_metric": { "metric": "AV", "values": ["L", "P"], "source": "base" },
-        "countermeasure_ids_any": ["CTRL-WAF", "CTRL-DDOS", "CTRL-API-GW", "CTRL-IP-ALLOWLIST"]
+        "countermeasure_ids_any": [
+          "CTRL-WAF",
+          "CTRL-DDOS",
+          "CTRL-API-GW",
+          "CTRL-IP-ALLOWLIST",
+          "CTRL-NET-SEG",
+          "CTRL-ENC-TRANSIT",
+          "CTRL-CSP",
+          "CTRL-RATE-LIMIT"
+        ]
       },
       "title": "Controlli di perimetro rete/web attivi su vulnerabilità Locale/Fisica",
       "message": "In Tab 1 il vettore d'attacco è Locale o Fisico, ma in Tab 3 risultano attive contromisure di perimetro HTTP/rete ({cms}) che non intercettano attacchi locali o fisici. Valuta di disattivarle in Tab 3 o ricontrollare il Vettore in Tab 1.",
@@ -563,6 +572,29 @@
       "message": "In Tab 2 non risulta un blocco centralizzato di esposizione pubblica (es. SCP), mentre in Tab 3 è attiva {cms}. Verifica che il controllo locale/perimetrale copra effettivamente la risorsa esposta.",
       "avit_summary": "Divergenza tra assenza di blocco centralizzato dell'esposizione pubblica in triage e restrizioni di rete locali attive ({cms})",
       "audit_detail": "Tab 2 (cloud_public_block: Nessun Blocco Centralizzato) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-R21",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 1,
+      "target_metric": "AV",
+      "question_id": "gen_reachability",
+      "when": {
+        "base_metric": { "metric": "AV", "values": ["L", "P"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "gen_reachability",
+            "option_labels": ["Dietro Reverse Proxy / Gateway con Normalizzazione"]
+          }
+        ]
+      },
+      "title": "Vettore Locale/Fisico in Tab 1 vs Reverse Proxy / Gateway in Tab 2",
+      "message": "In Tab 1 il vettore d'attacco è Locale o Fisico, ma in Tab 2 hai indicato che l'endpoint è dietro Reverse Proxy / Gateway con Normalizzazione (che si applica a traffico di rete). Ricontrolla il Vettore d'Attacco in Tab 1 o la risposta in Tab 2.",
+      "avit_summary": "Divergenza tra vettore di attacco locale o fisico nel profilo base e presenza di reverse proxy o gateway dichiarata in triage",
+      "audit_detail": "Tab 1 (AV=Local/Physical) ↔ Tab 2 (gen_reachability: Dietro Reverse Proxy / Gateway con Normalizzazione)"
     }
   ]
 }
