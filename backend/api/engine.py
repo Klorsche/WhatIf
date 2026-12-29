@@ -1720,7 +1720,6 @@ _ALLOWED_PRIORITY_CTX_KEYS = frozenset({
     "exploitable",
     "acn_notification",
     "acn_derogation_approved",
-    "exploited_in_the_wild",
     "chain_present",
     "override",
 })
@@ -1797,7 +1796,7 @@ def compute_priority(
     if not isinstance(asset_type, str) or asset_type not in asset_ids:
         return {"error": "Invalid priority_context.asset_type"}
 
-    for flag in ("exploitable", "acn_notification", "acn_derogation_approved", "exploited_in_the_wild", "chain_present"):
+    for flag in ("exploitable", "acn_notification", "acn_derogation_approved", "chain_present"):
         if flag in ctx and not isinstance(ctx[flag], bool):
             return {"error": f"priority_context.{flag} must be a boolean"}
     exploitable = ctx.get("exploitable", True)
@@ -1976,7 +1975,6 @@ def compute_priority(
             "acn_derogation_applied": acn_derogation_applied,
         },
         "informational": {
-            "exploited_in_the_wild": ctx.get("exploited_in_the_wild"),
             "chain_present": ctx.get("chain_present"),
         },
     }

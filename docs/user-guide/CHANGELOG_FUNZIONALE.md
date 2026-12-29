@@ -24,7 +24,7 @@
   - **Self-Registration Pubblica**: nuova domanda in **`2. Domande Triage Ingegneria`** (*Provisioning degli Account Autenticati*), che tratta gli account liberamente registrabili su Internet come assenza di autenticazione.
   - **Notifica ACN (Legge n. 90/2024)**: impone il floor **`P2 - Urgent` (15 gg)** (`P1 - Emergency` vince se applicabile), blocca l'esposizione su *Pubblica* con l'avviso *"ACN segnala solo tematiche su asset esposti"*; un eventuale downgrade sotto `P2 - Urgent` richiede la spunta **Deroga formale ACN approvata** (tracciata nel Verbale).
   - **Software vulnerabile non exploitabile**: deselezionando *Sfruttabile nel contesto attuale* la Priority diventa **`P6 - Low`** (salvo notifica ACN).
-  - **Note informative ITW e Attack Chain**: spuntabili solo come contesto nel Verbale, non alterano la Priority tecnica (niente double counting).
+  - **Nota informativa Attack Chain**: spuntabile solo come contesto nel Verbale, non altera la Priority tecnica (niente double counting).
   - **Override 2LoD**: consente di forzare qualsiasi livello con motivazione obbligatoria (min. 20 caratteri), tracciata nel Verbale e nelle Note AVIT.
 - **Nuova contromisura `IP Allowlist (Restrizione Accesso per IP Sorgente)`**: il catalogo nel Tab **`3. Contromisure Pertinenti`** passa da **16** a **17** controlli. Attivala **solo** se il filtro opera a livello di rete (Firewall, Load Balancer, Security Group, IP-set WAF) sull'IP sorgente reale (mai header HTTP falsificabili) e su range ristretti.
 

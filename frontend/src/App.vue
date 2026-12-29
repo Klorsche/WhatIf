@@ -19,7 +19,6 @@ const defaultPriorityCtx = () => ({
   exploitable: true,
   acn_notification: false,
   acn_derogation_approved: false,
-  exploited_in_the_wild: false,
   chain_present: false,
   override_level: '',
   override_reason: ''
@@ -508,7 +507,6 @@ const priorityContextPayload = computed(() => {
     exploitable: c.exploitable,
     acn_notification: c.acn_notification,
     acn_derogation_approved: c.acn_notification ? c.acn_derogation_approved : false,
-    exploited_in_the_wild: c.exploited_in_the_wild,
     chain_present: c.chain_present
   }
   if (c.exposure) ctx.exposure = c.exposure
@@ -614,7 +612,6 @@ const priorityDetailLines = (r) => {
   if (f.acn_notification) lines.push('Notifica ACN (L. 90/2024): sì' + (f.acn_floor_applied ? ' — floor Urgent applicato' : '') + (f.acn_derogation_applied ? ' — [DEROGA FLOOR NORMATIVO ACN L. 90/2024]' : ''))
   if (r.priority_override_applied) lines.push(`Override 2LoD — motivazione: ${sanitizeSingleLine(r.priority_override_reason)}`)
   const info = r.priority_informational || {}
-  if (info.exploited_in_the_wild) lines.push('Nota informativa: sfruttamento in the wild segnalato (non incide sul calcolo tecnico)')
   if (info.chain_present) lines.push('Nota informativa: attack chain presente (non incide sul calcolo tecnico)')
   return lines
 }
@@ -2193,9 +2190,6 @@ onMounted(() => {
                   <label class="flex items-center gap-2 text-slate-300 mt-4">
                     <input type="checkbox" v-model="priorityCtx.acn_notification" /> Notifica ACN (L. 90/2024)
                     <span v-if="priorityCtx.acn_notification" class="text-amber-300">ACN segnala solo tematiche su asset esposti</span>
-                  </label>
-                  <label class="flex items-center gap-2 text-slate-400">
-                    <input type="checkbox" v-model="priorityCtx.exploited_in_the_wild" /> ITW (solo nota, non incide)
                   </label>
                   <label class="flex items-center gap-2 text-slate-400">
                     <input type="checkbox" v-model="priorityCtx.chain_present" /> Chain presente (solo nota, non incide)

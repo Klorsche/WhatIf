@@ -138,7 +138,7 @@ Attivala **solo** se il filtro opera a livello di rete (Firewall, Load Balancer,
 | **`Copia Verbale Tecnico completo`** *(secondario)* | Dentro il pannello espandibile **`Dettaglio Tecnico & Audit CVSS`** in **`4. Sintesi & Verbale`** | Verbale completo in Markdown con priorità, profilazione Fastweb, riscontri, contromisure **e** la sezione finale di audit con vettori tecnici, **`Indice Contestuale (Audit)`**, delta scomposti e dettagli raw. | Quando vuoi archiviare l'evidenza tecnica completa su **Jira**, **Confluence** o per revisioni **Audit / 2LoD**. |
 
 #### Come leggere le Priorità a 6 livelli e il Risk SLA (`P1`–`P6`, Req. 20)
-La priority è **tecnica** (non include rischio business, ITW o attack chain: restano solo note informative). Si calcola dall'**impatto tecnico effettivo** su C/I/A (dopo aggravanti e contromisure) e da esposizione e autenticazione.
+La priority è **tecnica** (non include rischio business o attack chain: quest'ultima resta solo una nota informativa). Si calcola dall'**impatto tecnico effettivo** su C/I/A (dopo aggravanti e contromisure) e da esposizione e autenticazione.
 
 | Priority | Risk SLA | Quando |
 |---|---|---|
@@ -154,10 +154,10 @@ Regole operative chiave in **`4. Sintesi & Verbale`**:
 - **Controlli compensativi L7 e MFA**: WAF, API Gateway e Reverse Proxy su una vulnerabilità critica mitigano al massimo fino a **`P3 - Critical` (30 gg)**, mai `P4 - High`; l'MFA non mitiga endpoint senza autenticazione.
 - **Asset dietro VPN o IP Allowlist**: se l'accesso è ristretto a bastion/subnet dedicate → **`P4 - High` (90 gg)**; se copre un'ampia superficie interna (es. NAT egress di tutti i dipendenti) seleziona ***Ampia superficie interna*** → **`P3 - Critical` (30 gg)**.
 - **Notifica ACN (Legge n. 90/2024)**: impone il floor **`P2 - Urgent` (15 gg; `P1 - Emergency` vince se applicabile)** e blocca l'esposizione su *Pubblica* con l'avviso *"ACN segnala solo tematiche su asset esposti"*. Un eventuale downgrade sotto `P2 - Urgent` richiede la spunta **Deroga formale ACN approvata** (tracciata nel Verbale).
-- **Exploitabile e note informative**: deselezionando *Sfruttabile nel contesto attuale* la Priority diventa **`P6 - Low`** (salvo notifica ACN). **ITW** e **Attack Chain** sono spuntabili solo come contesto nel Verbale e non alterano la Priority tecnica (niente double counting).
+- **Exploitabile e nota informativa**: deselezionando *Sfruttabile nel contesto attuale* la Priority diventa **`P6 - Low`** (salvo notifica ACN). **Attack Chain** è spuntabile solo come contesto nel Verbale e non altera la Priority tecnica (niente double counting).
 - **Override 2LoD**: puoi impostare qualsiasi livello con motivazione obbligatoria (min. 20 caratteri), tracciata sia nel Verbale sia nelle Note AVIT.
 
-In **`4. Sintesi & Verbale`** imposti **Tipo asset**, **Esposizione** (default derivata da `AV`), ***Ampia superficie interna***, **Exploitabile**, **Notifica ACN**, eventuali note **ITW / Attack Chain** e, per la 2LoD, l'**Override** con motivazione obbligatoria. Il Verbale e le Note AVIT riportano Priority Proposta, Finale 2LoD, Risk SLA e fattori applicati.
+In **`4. Sintesi & Verbale`** imposti **Tipo asset**, **Esposizione** (default derivata da `AV`), ***Ampia superficie interna***, **Exploitabile**, **Notifica ACN**, eventuale nota **Attack Chain** e, per la 2LoD, l'**Override** con motivazione obbligatoria. Il Verbale e le Note AVIT riportano Priority Proposta, Finale 2LoD, Risk SLA e fattori applicati.
 
 ---
 

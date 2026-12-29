@@ -2977,9 +2977,9 @@ class PriorityMatrixTests(SimpleTestCase):
         self.assertFalse(res["priority_factors"]["acn_floor_applied"])
 
     def test_itw_and_chain_are_informational_only(self):
-        """TC-PRI-09: Flag ITW e attack chain restano esclusivamente informativi senza alterare la priority."""
+        """TC-PRI-09: Flag attack chain resta esclusivamente informativo senza alterare la priority."""
         base = self._prio(self.V_MODERATE)["action_priority"]
-        res = self._prio(self.V_MODERATE, {"exploited_in_the_wild": True, "chain_present": True})
+        res = self._prio(self.V_MODERATE, {"chain_present": True})
         self.assertEqual(res["action_priority"], base)
         self.assertTrue(res["priority_informational"]["chain_present"])
 
@@ -3200,7 +3200,7 @@ class PriorityMatrixTests(SimpleTestCase):
             {"override": ["high"]},
             {"acn_notification": "true"},
             {"acn_derogation_approved": 1},
-            {"exploited_in_the_wild": "yes"},
+            {"chain_present": "yes"},
             {"chain_present": []},
         ):
             resp = client.post(
