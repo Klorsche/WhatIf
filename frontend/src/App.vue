@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount, watch, computed } from 'vue'
 import axios from 'axios'
+import CoherenceWarningBox from './components/CoherenceWarningBox.vue'
 
 const apiBaseUrl = 'http://localhost:8000/api'
 const loading = ref(true)
@@ -11,6 +12,7 @@ const countermeasures = ref([])
 const submetricsData = ref(null)
 const technicalQuestionsData = ref(null)
 const priorityMatrix = ref(null)
+const coherenceConfig = ref(null)
 
 // State: Priority context (IDEA-13 — Req. 20, rischio tecnico). Esposizione vuota = derivata da AV.
 const defaultPriorityCtx = () => ({
@@ -65,6 +67,9 @@ const currentRisk = ref(null)
 const copyFeedback = ref(false)
 const copyAvitFeedback = ref(false)
 const showAuditDetail = ref(false)
+const coherenceJustifications = ref({})
+const highlightedMetric = ref('')
+let highlightTimer = null
 
 // Metric metadata with junior-friendly Italian descriptions and questions
 const metricMeta = {
@@ -426,6 +431,7 @@ const fetchInitialData = async () => {
     submetricsData.value = res.data.cvss_submetrics
     technicalQuestionsData.value = res.data.technical_triage_questions
     priorityMatrix.value = res.data.priority_matrix || null
+    coherenceConfig.value = res.data.coherence_config || null
     loading.value = false
   } catch (err) {
     console.error('Failed to load initial data:', err)
@@ -485,7 +491,7 @@ const searchVuln = (event) => {
 }
 
 // Deterministic API payload & signature (single source for POST /api/calculate/)
-const sanitizeSingleLine = (val) => String(val || '').replace(/[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim()
+const sanitizeSingleLine = (val) => String(val || '').replace(/[\x00-\x1f\x7f\u0085\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim()
 
 const overrideReasonOk = computed(
   () => sanitizeSingleLine(priorityCtx.value.override_reason).length >= overrideReasonMin.value
@@ -956,6 +962,174 @@ const formatGuidanceTooltip = (items) =>
     .map(item => (item.reason ? `${item.source}: ${item.reason}` : item.source))
     .join('\n')
 
+// Cross-tab Coherence Warnings (IDEA-19 — non-blocking alerts + analyst justification)
+const coherenceWarnings = computed(() =>
+  Array.isArray(currentRisk.value?.coherence_warnings) ? currentRisk.value.coherence_warnings : []
+)
+const coherencePresets = computed(() => coherenceConfig.value?.justification_presets || [])
+const coherenceReasonMin = computed(() => coherenceConfig.value?.reason_min_chars ?? 20)
+const coherenceAntiElusionWarning = computed(
+  () => coherenceConfig.value?.anti_elusion_warning || ''
+)
+
+const coherenceWarningKey = (warning) => {
+  const cms = Array.isArray(warning?.countermeasure_ids)
+    ? [...warning.countermeasure_ids].sort().join(',')
+    : ''
+  return `${warning?.id || ''}|${warning?.question_id || ''}|${warning?.option_label || ''}|${cms}`
+}
+
+const ensureJustificationEntry = (warning) => {
+  const key = coherenceWarningKey(warning)
+  if (!coherenceJustifications.value[key]) {
+    coherenceJustifications.value[key] = {
+      presetId: '',
+      customText: '',
+      openEditor: false
+    }
+  }
+  return coherenceJustifications.value[key]
+}
+
+const getJustificationEntry = (warning) =>
+  coherenceJustifications.value[coherenceWarningKey(warning)] || {
+    presetId: '',
+    customText: '',
+    openEditor: false
+  }
+
+const getJustificationPreset = (presetId) =>
+  coherencePresets.value.find((p) => p.id === presetId) || null
+
+const getWarningStatus = (warning) => {
+  const entry = getJustificationEntry(warning)
+  if (!entry.presetId) return 'open'
+  const preset = getJustificationPreset(entry.presetId)
+  if (!preset) return 'open'
+  if (warning?.reduces_risk_warning && preset.exclude_when_reduces_risk) return 'open'
+  if (preset.requires_free_text) {
+    return sanitizeSingleLine(entry.customText).length >= coherenceReasonMin.value ? 'justified' : 'open'
+  }
+  if (preset.is_action_item) return 'action_item'
+  return 'justified'
+}
+
+const isWarningJustified = (warning) => getWarningStatus(warning) === 'justified'
+
+const getJustificationText = (warning) => {
+  const entry = getJustificationEntry(warning)
+  const preset = getJustificationPreset(entry.presetId)
+  if (!preset) return ''
+  if (preset.requires_free_text) {
+    return sanitizeSingleLine(entry.customText).slice(0, 1000)
+  }
+  return preset.verbale_text || preset.label || ''
+}
+
+const toggleJustificationEditor = (warning) => {
+  const entry = ensureJustificationEntry(warning)
+  entry.openEditor = !entry.openEditor
+}
+
+const setJustificationPreset = (warning, presetId) => {
+  const entry = ensureJustificationEntry(warning)
+  entry.presetId = presetId
+}
+
+const setJustificationCustomText = (warning, text) => {
+  const entry = ensureJustificationEntry(warning)
+  entry.customText = String(text || '').slice(0, 1000)
+}
+
+const clearJustification = (warning) => {
+  const key = coherenceWarningKey(warning)
+  if (coherenceJustifications.value[key]) {
+    delete coherenceJustifications.value[key]
+  }
+}
+
+// Prune orphan justifications when active warnings change (prevents silent piggybacking)
+watch(coherenceWarnings, (list) => {
+  const activeKeys = new Set((list || []).map((w) => coherenceWarningKey(w)))
+  for (const key of Object.keys(coherenceJustifications.value)) {
+    if (!activeKeys.has(key)) {
+      delete coherenceJustifications.value[key]
+    }
+  }
+})
+
+const openCoherenceWarnings = computed(() =>
+  coherenceWarnings.value.filter((w) => getWarningStatus(w) !== 'justified')
+)
+
+const actionItemCoherenceWarnings = computed(() =>
+  coherenceWarnings.value.filter((w) => getWarningStatus(w) === 'action_item')
+)
+
+const justifiedCoherenceWarnings = computed(() =>
+  coherenceWarnings.value.filter((w) => getWarningStatus(w) === 'justified')
+)
+
+const coherenceOpenCountForTab = (tabId) => {
+  if (tabId === 4) return openCoherenceWarnings.value.length
+  return openCoherenceWarnings.value.filter(
+    (w) => Array.isArray(w.tabs) && w.tabs.includes(tabId)
+  ).length
+}
+
+const getWarningsForMetric = (mKey) =>
+  coherenceWarnings.value.filter(
+    (w) => w.target_metric === mKey && Array.isArray(w.tabs) && w.tabs.includes(1)
+  )
+
+const getWarningsForQuestion = (qId) =>
+  coherenceWarnings.value.filter(
+    (w) => w.question_id === qId && Array.isArray(w.tabs) && w.tabs.includes(2)
+  )
+
+const getWarningsForCountermeasure = (cmId) =>
+  coherenceWarnings.value.filter(
+    (w) =>
+      Array.isArray(w.countermeasure_ids) &&
+      w.countermeasure_ids.includes(cmId) &&
+      Array.isArray(w.tabs) &&
+      w.tabs.includes(3)
+  )
+
+const coherenceTargetLabel = (warning) => {
+  const t = warning.target_tab || 1
+  if (t === 1 && warning.target_metric && metricMeta[warning.target_metric]) {
+    return `Ricontrolla Tab 1 (${metricMeta[warning.target_metric].title})`
+  }
+  if (t === 2) return 'Ricontrolla Tab 2 (Domande Triage)'
+  if (t === 3) return 'Ricontrolla Tab 3 (Contromisure)'
+  return `Ricontrolla Tab ${t}`
+}
+
+const jumpToCoherenceTarget = (warning) => {
+  const targetTab = warning.target_tab || 1
+  activeTab.value = targetTab
+  if (targetTab === 1 && warning.target_metric) {
+    highlightedMetric.value = warning.target_metric
+    if (highlightTimer) clearTimeout(highlightTimer)
+    highlightTimer = setTimeout(() => {
+      highlightedMetric.value = ''
+      highlightTimer = null
+    }, 3200)
+    setTimeout(() => {
+      const el = document.getElementById(`metric-card-${warning.target_metric}`)
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 60)
+  }
+}
+
+const coherenceScopeLabel = (scope) => {
+  if (scope === 'tab1_tab2') return 'Tab 1 ↔ Tab 2'
+  if (scope === 'tab1_tab3') return 'Tab 1 ↔ Tab 3'
+  if (scope === 'tab2_tab3') return 'Tab 2 ↔ Tab 3'
+  return 'Cross-Tab'
+}
+
 const baseMetricChangeMap = computed(() => {
   const map = {}
   const changes = currentRisk.value?.base_metric_changes || []
@@ -1054,7 +1228,22 @@ const avitNotesText = computed(() => {
       })
     : ['- Nessuna contromisura tecnica attiva in 3. Contromisure Pertinenti.']
 
-  return [
+  const coherenceLines = coherenceWarnings.value.map((w) => {
+    const scopeTxt = coherenceScopeLabel(w.scope)
+    const status = getWarningStatus(w)
+    const activeCmNote = w.reduces_risk_warning
+      ? ' (Nota 2LoD: contromisura preventiva mantenuta attiva)'
+      : ''
+    if (status === 'justified') {
+      return `- [${scopeTxt} — Giustificata] ${w.avit_summary}. Motivazione analista: ${getJustificationText(w)}${activeCmNote}`
+    }
+    if (status === 'action_item') {
+      return `- [${scopeTxt} — Action Item aperto] ${w.avit_summary}. ${getJustificationText(w)}${activeCmNote}`
+    }
+    return `- [${scopeTxt} — Da verificare] ${w.avit_summary}. Incoerenza aperta da confermare prima della chiusura.`
+  })
+
+  const avitParts = [
     `VALUTAZIONE DI TRIAGE: ${selectedVuln.value.name}${cwePart}`,
     `Dominio / Causa Radice: ${domainPart} | ${rootCausePart}`,
     `Priorità Risultante: ${r.action_priority} | Risk SLA: ${r.risk_sla?.text || 'N/D'}`,
@@ -1070,7 +1259,13 @@ const avitNotesText = computed(() => {
     '',
     'CONTROMISURE PERTINENTI (3. Contromisure Pertinenti):',
     ...cmLines
-  ].join('\n')
+  ]
+
+  if (coherenceLines.length > 0) {
+    avitParts.push('', 'VERIFICA COERENZA CROSS-TAB:', ...coherenceLines)
+  }
+
+  return avitParts.join('\n')
 })
 
 const copyAvitNotes = () => {
@@ -1144,6 +1339,38 @@ const copyMeetingSummary = () => {
     ? `\n\n**Dettaglio Effetti Tecnici Raw (Audit):**\n${auditTechnicalEffects.join('\n')}`
     : ''
 
+  const auditCoherenceLines = coherenceWarnings.value.map((w) => {
+    const status = getWarningStatus(w)
+    const statusTxt = status === 'justified'
+      ? `Giustificata (${getJustificationText(w)})`
+      : status === 'action_item'
+        ? `ACTION ITEM APERTO (${getJustificationText(w)})`
+        : 'APERTA (non giustificata)'
+    return `- [${w.id}] ${w.audit_detail} — Stato: ${statusTxt}`
+  })
+  const auditCoherenceBlock = auditCoherenceLines.length > 0
+    ? `\n\n**Audit Regole Coerenza Cross-Tab:**\n${auditCoherenceLines.join('\n')}`
+    : ''
+
+  const coherenceVerbaleSection = coherenceWarnings.value.length > 0
+    ? `\n#### Verifica di Coerenza Cross-Tab:\n${coherenceWarnings.value
+        .map((w) => {
+          const scopeTxt = coherenceScopeLabel(w.scope)
+          const status = getWarningStatus(w)
+          const activeCmNote = w.reduces_risk_warning
+            ? ' _(Nota 2LoD: contromisura preventiva mantenuta attiva)_'
+            : ''
+          if (status === 'justified') {
+            return `- **Nota di coerenza [${scopeTxt}]**: ${w.avit_summary}. _Giustificazione analista:_ ${getJustificationText(w)}${activeCmNote}`
+          }
+          if (status === 'action_item') {
+            return `- **⏳ Action Item aperto [${scopeTxt}]**: ${w.avit_summary}. ${getJustificationText(w)}${activeCmNote}`
+          }
+          return `- **⚠️ Incoerenza aperta [${scopeTxt}]**: ${w.avit_summary}. _Da verificare/confermare prima della chiusura._`
+        })
+        .join('\n')}\n`
+    : ''
+
   const cweLine = isValidCweCode(selectedVuln.value.cwe_id)
     ? `\n- **CWE**: ${selectedVuln.value.cwe_id}`
     : ''
@@ -1170,12 +1397,12 @@ ${triageText}
 
 #### Contromisure Tecniche Applicate:
 ${mitigationsText}
-
+${coherenceVerbaleSection}
 #### Dettaglio Tecnico & Audit CVSS:
 _Uso interno di audit — non copiare sul Base Score di ServiceNow._
 ${vectorLines}
 - **Vettore Tecnico Contestualizzato (Audit)**: \`${r.modified_vector}\`
-- **Indice Contestuale (Audit)**: **${r.real_risk_score}** (${r.severity_rating}) | **Delta Complessivo vs Catalogo**: **${formatSignedDelta(r.total_delta)}** ${deltaBreakdown}${auditEffectsBlock}
+- **Indice Contestuale (Audit)**: **${r.real_risk_score}** (${r.severity_rating}) | **Delta Complessivo vs Catalogo**: **${formatSignedDelta(r.total_delta)}** ${deltaBreakdown}${auditEffectsBlock}${auditCoherenceBlock}
 `
   navigator.clipboard.writeText(summary)
   copyFeedback.value = true
@@ -1197,6 +1424,8 @@ watch(selectedVuln, (newVal) => {
   suppressedAutoCMs.value = {}
   triageAnswers.value = {}
   expandedReferenceExamples.value = {}
+  coherenceJustifications.value = {}
+  highlightedMetric.value = ''
   cmFilterType.value = 'ALL'
   showAllCountermeasures.value = false
   showAuditDetail.value = false
@@ -1346,6 +1575,13 @@ onMounted(() => {
             <span v-if="t.id === 3 && effectiveActiveCMIds.length > 0" class="w-4 h-4 rounded-full bg-blue-900 text-blue-300 text-[10px] flex items-center justify-center font-mono">
               {{ effectiveActiveCMIds.length }}
             </span>
+            <span
+              v-if="coherenceOpenCountForTab(t.id) > 0"
+              :title="`${coherenceOpenCountForTab(t.id)} incoerenza/e cross-tab da verificare`"
+              class="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-mono font-bold leading-none"
+            >
+              ⚠ {{ coherenceOpenCountForTab(t.id) }}
+            </span>
           </button>
         </div>
 
@@ -1441,7 +1677,15 @@ onMounted(() => {
               <div 
                 v-for="(meta, mKey) in metricMeta" 
                 :key="mKey" 
-                class="p-4 bg-slate-900/80 border border-slate-700/80 rounded-xl flex flex-col justify-between"
+                :id="`metric-card-${mKey}`"
+                class="p-4 bg-slate-900/80 border rounded-xl flex flex-col justify-between transition-all"
+                :class="[
+                  highlightedMetric === mKey
+                    ? 'border-rose-500 ring-2 ring-rose-500/80 shadow-lg shadow-rose-900/30'
+                    : getWarningsForMetric(mKey).some(w => !isWarningJustified(w))
+                      ? 'border-rose-600/70'
+                      : 'border-slate-700/80'
+                ]"
               >
                 <!-- Metric Header -->
                 <div>
@@ -1497,6 +1741,31 @@ onMounted(() => {
                   </div>
 
                   <!-- Domain Note Box for Active Fastweb Submetric (data-driven severity) -->
+                  <div
+                    v-if="getWarningsForMetric(mKey).length > 0"
+                    class="mt-2.5"
+                  >
+                    <CoherenceWarningBox
+                      :warnings="getWarningsForMetric(mKey)"
+                      :presets="coherencePresets"
+                      :reason-min-chars="coherenceReasonMin"
+                      :anti-elusion-warning="coherenceAntiElusionWarning"
+                      :get-entry="getJustificationEntry"
+                      :get-status="getWarningStatus"
+                      :get-justification-text="getJustificationText"
+                      :sanitize-text="sanitizeSingleLine"
+                      :target-label="coherenceTargetLabel"
+                      :scope-label="coherenceScopeLabel"
+                      :current-tab="1"
+                      compact
+                      @jump="jumpToCoherenceTarget"
+                      @toggle-editor="toggleJustificationEditor"
+                      @select-preset="setJustificationPreset"
+                      @update-custom-text="setJustificationCustomText"
+                      @clear-justification="clearJustification"
+                    />
+                  </div>
+
                   <div
                     v-if="activeSubmetricByMetric[mKey]?.domain_note"
                     class="mt-2.5 p-2.5 rounded-lg border flex items-start gap-2"
@@ -1861,6 +2130,29 @@ onMounted(() => {
                   >
                     Nota: {{ getLinkedCountermeasureNames(excludedAutoCMsFromTab2[q.id]) }} non auto-attivata perché esclusa per questa tipologia di vulnerabilità.
                   </div>
+                  <div
+                    v-if="getWarningsForQuestion(q.id).length > 0"
+                    class="mt-3"
+                  >
+                    <CoherenceWarningBox
+                      :warnings="getWarningsForQuestion(q.id)"
+                      :presets="coherencePresets"
+                      :reason-min-chars="coherenceReasonMin"
+                      :anti-elusion-warning="coherenceAntiElusionWarning"
+                      :get-entry="getJustificationEntry"
+                      :get-status="getWarningStatus"
+                      :get-justification-text="getJustificationText"
+                      :sanitize-text="sanitizeSingleLine"
+                      :target-label="coherenceTargetLabel"
+                      :scope-label="coherenceScopeLabel"
+                      :current-tab="2"
+                      @jump="jumpToCoherenceTarget"
+                      @toggle-editor="toggleJustificationEditor"
+                      @select-preset="setJustificationPreset"
+                      @update-custom-text="setJustificationCustomText"
+                      @clear-justification="clearJustification"
+                    />
+                  </div>
                 </div>
 
               </div>
@@ -2062,6 +2354,33 @@ onMounted(() => {
                     </p>
                   </div>
 
+                  <div
+                    v-if="getWarningsForCountermeasure(cm.id).length > 0"
+                    class="mt-2.5"
+                  >
+                    <CoherenceWarningBox
+                      :warnings="getWarningsForCountermeasure(cm.id)"
+                      :presets="coherencePresets"
+                      :reason-min-chars="coherenceReasonMin"
+                      :anti-elusion-warning="coherenceAntiElusionWarning"
+                      :get-entry="getJustificationEntry"
+                      :get-status="getWarningStatus"
+                      :get-justification-text="getJustificationText"
+                      :sanitize-text="sanitizeSingleLine"
+                      :target-label="coherenceTargetLabel"
+                      :scope-label="coherenceScopeLabel"
+                      :current-tab="3"
+                      :context-cm-id="cm.id"
+                      compact
+                      @jump="jumpToCoherenceTarget"
+                      @toggle-editor="toggleJustificationEditor"
+                      @select-preset="setJustificationPreset"
+                      @update-custom-text="setJustificationCustomText"
+                      @clear-justification="clearJustification"
+                      @deactivate-cm="(cmId) => toggleCountermeasure(cmId)"
+                    />
+                  </div>
+
                   <div v-if="cm.technical_specification" class="mt-2 text-[10px] text-slate-500 bg-slate-950/70 p-2 rounded-lg border border-slate-800/80 font-mono">
                     {{ cm.technical_specification }}
                   </div>
@@ -2159,6 +2478,49 @@ onMounted(() => {
                     Pronte per il campo Note di ServiceNow (AVIT)
                   </span>
                 </div>
+              </div>
+
+              <!-- Cross-Tab Coherence Summary Banner (Tab 4 pre-copy review) -->
+              <div
+                v-if="coherenceWarnings.length > 0"
+                class="p-4 rounded-2xl border space-y-3"
+                :class="openCoherenceWarnings.length > 0
+                  ? 'bg-rose-950/25 border-rose-700/70'
+                  : 'bg-sky-950/25 border-sky-700/60'"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="text-xs font-bold flex items-center gap-2" :class="openCoherenceWarnings.length > 0 ? 'text-rose-200' : 'text-sky-200'">
+                    <span>{{ openCoherenceWarnings.length > 0 ? '⚠️' : '✓' }}</span>
+                    <span>
+                      Verifica Coerenza Cross-Tab:
+                      {{ openCoherenceWarnings.length > 0
+                        ? `${openCoherenceWarnings.length} incoerenza/e aperta/e prima di copiare il Verbale`
+                        : `${justifiedCoherenceWarnings.length} incoerenza/e giustificata/e e tracciata/e nel Verbale` }}
+                    </span>
+                  </div>
+                  <span class="text-[10px] font-mono text-slate-400">
+                    Aperte: {{ openCoherenceWarnings.length - actionItemCoherenceWarnings.length }} · Action Item: {{ actionItemCoherenceWarnings.length }} · Giustificate: {{ justifiedCoherenceWarnings.length }}
+                  </span>
+                </div>
+                <CoherenceWarningBox
+                  :warnings="coherenceWarnings"
+                  :presets="coherencePresets"
+                  :reason-min-chars="coherenceReasonMin"
+                  :anti-elusion-warning="coherenceAntiElusionWarning"
+                  :get-entry="getJustificationEntry"
+                  :get-status="getWarningStatus"
+                  :get-justification-text="getJustificationText"
+                  :sanitize-text="sanitizeSingleLine"
+                  :target-label="coherenceTargetLabel"
+                  :scope-label="coherenceScopeLabel"
+                  :current-tab="4"
+                  @jump="jumpToCoherenceTarget"
+                  @toggle-editor="toggleJustificationEditor"
+                  @select-preset="setJustificationPreset"
+                  @update-custom-text="setJustificationCustomText"
+                  @clear-justification="clearJustification"
+                  @deactivate-cm="(cmId) => toggleCountermeasure(cmId)"
+                />
               </div>
 
               <!-- Priority Req. 20: contesto, SLA e Override 2LoD -->

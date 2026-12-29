@@ -14,6 +14,7 @@ COUNTERMEASURES_FILE = DATA_DIR / "countermeasures.json"
 TECH_QUESTIONS_FILE = DATA_DIR / "technical_triage_questions.json"
 PRIORITY_MATRIX_FILE = DATA_DIR / "priority_sla_matrix.json"
 SUBMETRICS_FILE = DATA_DIR / "cvss_submetrics.json"
+COHERENCE_RULES_FILE = DATA_DIR / "coherence_rules.json"
 
 ENVIRONMENTAL_PREFIXES = (
     "MAV:", "MAC:", "MPR:", "MUI:", "MS:", "MC:", "MI:", "MA:",
@@ -137,6 +138,7 @@ _TQ_CACHE = {"path": None, "mtime_ns": None, "data": {}}
 _TQ_FAMILIES_CACHE = {"path": None, "mtime_ns": None, "data": frozenset()}
 _SUBMETRICS_CACHE = {"path": None, "mtime_ns": None, "data": {}}
 _PRIORITY_MATRIX_CACHE = {"path": None, "mtime_ns": None, "data": None}
+_COHERENCE_RULES_CACHE = {"path": None, "mtime_ns": None, "data": {}}
 
 
 def load_countermeasures_map(cm_file=None):
@@ -255,6 +257,154 @@ def load_cvss_submetrics(submetrics_file=None):
     data = payload if isinstance(payload, dict) else {}
     _SUBMETRICS_CACHE = {"path": path, "mtime_ns": mtime_ns, "data": data}
     return data
+
+
+def load_coherence_rules(rules_file=None):
+    """Load cross-tab coherence rules and justification presets from JSON, cached by mtime_ns."""
+    global _COHERENCE_RULES_CACHE
+    path = Path(rules_file) if rules_file else COHERENCE_RULES_FILE
+    if not path.exists():
+        return {}
+
+    mtime_ns = path.stat().st_mtime_ns
+    cached = _COHERENCE_RULES_CACHE
+    if cached["path"] == path and cached["mtime_ns"] == mtime_ns:
+        return cached["data"]
+
+    with path.open("r", encoding="utf-8") as f:
+        payload = json.load(f)
+
+    data = payload if isinstance(payload, dict) else {}
+    _COHERENCE_RULES_CACHE = {"path": path, "mtime_ns": mtime_ns, "data": data}
+    return data
+
+
+def get_coherence_ui_config(rules_file=None):
+    """Return frontend-facing coherence metadata (presets, min reason length, anti-elusion warning)."""
+    cfg = load_coherence_rules(rules_file)
+    return {
+        "version": cfg.get("version", "1.0"),
+        "reason_min_chars": int(cfg.get("reason_min_chars", 20)),
+        "anti_elusion_warning": cfg.get("anti_elusion_warning", ""),
+        "justification_presets": list(cfg.get("justification_presets", [])),
+    }
+
+
+def evaluate_coherence_warnings(
+    base_metrics,
+    phase1_state,
+    base_metric_changes,
+    resolved_triage,
+    resolved_cms,
+    effective_triage_family=None,
+    coherence_config=None,
+):
+    """Evaluate data-driven cross-tab coherence rules (Tab 1 <-> Tab 2 <-> Tab 3) with zero hardcoded IDs."""
+    cfg = coherence_config if coherence_config is not None else load_coherence_rules()
+    rules = cfg.get("rules") if isinstance(cfg, dict) else None
+    if not isinstance(rules, list) or not rules:
+        return []
+
+    modified_base_metrics = {
+        c.get("metric") for c in (base_metric_changes or []) if isinstance(c, dict) and c.get("metric")
+    }
+    selected_triage = {
+        q_meta["id"]: opt_meta.get("label")
+        for q_meta, opt_meta in (resolved_triage or [])
+        if isinstance(q_meta, dict) and q_meta.get("id") and isinstance(opt_meta, dict)
+    }
+    active_cm_map = {
+        cm["id"]: cm
+        for cm in (resolved_cms or [])
+        if isinstance(cm, dict) and cm.get("id")
+    }
+
+    warnings = []
+    for rule in rules:
+        if not isinstance(rule, dict):
+            continue
+        cond = rule.get("when")
+        if not isinstance(cond, dict):
+            continue
+
+        excluded_families = cond.get("exclude_triage_families")
+        if (
+            isinstance(excluded_families, list)
+            and effective_triage_family
+            and effective_triage_family in excluded_families
+        ):
+            continue
+
+        bm_cond = cond.get("base_metric")
+        if isinstance(bm_cond, dict):
+            m_key = bm_cond.get("metric")
+            allowed_vals = bm_cond.get("values") or []
+            source = bm_cond.get("source", "base")
+            if source == "phase1_effective":
+                actual_val = (phase1_state or {}).get(f"M{m_key}") or (base_metrics or {}).get(m_key)
+            else:
+                actual_val = (base_metrics or {}).get(m_key)
+            if actual_val not in allowed_vals:
+                continue
+            if bm_cond.get("require_profile_modified") and m_key not in modified_base_metrics:
+                continue
+
+        matched_question_id = None
+        matched_option_label = None
+        triage_conds = cond.get("triage_answers_any")
+        if isinstance(triage_conds, list) and triage_conds:
+            for tc in triage_conds:
+                if not isinstance(tc, dict):
+                    continue
+                q_id = tc.get("question_id")
+                allowed_labels = tc.get("option_labels") or []
+                if q_id in selected_triage and selected_triage[q_id] in allowed_labels:
+                    matched_question_id = q_id
+                    matched_option_label = selected_triage[q_id]
+                    break
+            if not matched_question_id:
+                continue
+
+        matched_cms = []
+        cm_cond_ids = cond.get("countermeasure_ids_any")
+        if isinstance(cm_cond_ids, list) and cm_cond_ids:
+            matched_cms = [active_cm_map[cid] for cid in cm_cond_ids if cid in active_cm_map]
+            if not matched_cms:
+                continue
+
+        cm_names_str = ", ".join(cm.get("name", cm["id"]) for cm in matched_cms)
+        cm_ids_str = ", ".join(cm["id"] for cm in matched_cms)
+
+        def _render_template(raw_text):
+            return (
+                str(raw_text or "")
+                .replace("{cms}", cm_names_str)
+                .replace("{cm_ids}", cm_ids_str)
+            )
+
+        message = _render_template(rule.get("message", ""))
+        avit_summary = _render_template(rule.get("avit_summary", ""))
+        audit_detail = _render_template(rule.get("audit_detail", ""))
+
+        warnings.append({
+            "id": rule.get("id", ""),
+            "scope": rule.get("scope", ""),
+            "tabs": list(rule.get("tabs", [])),
+            "severity": rule.get("severity", "medium"),
+            "reduces_risk_warning": bool(rule.get("reduces_risk_warning", False)),
+            "target_tab": rule.get("target_tab", 1),
+            "target_metric": rule.get("target_metric"),
+            "question_id": matched_question_id or rule.get("question_id"),
+            "option_label": matched_option_label,
+            "countermeasure_ids": [cm["id"] for cm in matched_cms],
+            "countermeasure_names": [cm.get("name", cm["id"]) for cm in matched_cms],
+            "title": rule.get("title", ""),
+            "message": message,
+            "avit_summary": avit_summary,
+            "audit_detail": audit_detail,
+        })
+
+    return warnings
 
 
 def parse_vector_to_dict(vector_str):
@@ -2231,6 +2381,18 @@ def calculate_real_risk(
     countermeasure_delta = _round_delta(real_risk_score - aggravated_score)
     total_delta = _round_delta(real_risk_score - catalog_score)
 
+    effective_triage_family = triage_family or (
+        next(iter(non_generic_families)) if len(non_generic_families) == 1 else None
+    )
+    coherence_warnings = evaluate_coherence_warnings(
+        base_metrics=base_metrics,
+        phase1_state=phase1_state,
+        base_metric_changes=base_metric_changes,
+        resolved_triage=resolved_triage,
+        resolved_cms=resolved_cms,
+        effective_triage_family=effective_triage_family,
+    )
+
     return {
         "original_score": original_score,
         "original_severity_rating": original_severity_rating,
@@ -2268,5 +2430,6 @@ def calculate_real_risk(
         "priority_rationale": priority_result["rationale"],
         "priority_factors": priority_result["factors"],
         "priority_informational": priority_result["informational"],
+        "coherence_warnings": coherence_warnings,
         "technical_answers": technical_answers,
     }

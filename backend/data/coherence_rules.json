@@ -1,0 +1,568 @@
+{
+  "version": "1.0",
+  "reason_min_chars": 20,
+  "anti_elusion_warning": "Attenzione: lasciare attiva la contromisura in Tab 3 continua a ridurre lo score contestualizzato e/o la Priority. Se il controllo non protegge realmente questo vettore, disattivala in Tab 3 invece di giustificarla.",
+  "justification_presets": [
+    {
+      "id": "perimeter_only",
+      "label": "Controllo perimetrale / defence-in-depth documentato (non altera la gravità intrinseca)",
+      "verbale_text": "Controllo perimetrale / defence-in-depth documentato (non altera la gravità intrinseca della vulnerabilità).",
+      "exclude_when_reduces_risk": true
+    },
+    {
+      "id": "servicenow_baseline_kept",
+      "label": "Baseline CVSS ServiceNow mantenuta invariata per tracciabilità",
+      "verbale_text": "Baseline CVSS ServiceNow mantenuta invariata per tracciabilità; il contesto reale emerso in triage è già riflesso nello score contestualizzato.",
+      "exclude_when_reduces_risk": true
+    },
+    {
+      "id": "partial_coverage",
+      "label": "Copertura parziale del controllo / del perimetro",
+      "verbale_text": "Copertura parziale del controllo o del perimetro (applicabile solo a un sottoinsieme di endpoint, utenti o flussi)."
+    },
+    {
+      "id": "distinct_scope",
+      "label": "Perimetro della vulnerabilità distinto da quello dell'asset (es. dati non raggiungibili, Stored XSS, componente separato)",
+      "verbale_text": "Perimetro della vulnerabilità distinto da quello dell'asset (es. dati sensibili non raggiungibili dal vettore specifico, Stored XSS o componente separato)."
+    },
+    {
+      "id": "open_action_item",
+      "label": "Verifica tecnica aperta con Ingegneria / Sviluppatori (Action Item)",
+      "verbale_text": "[ACTION ITEM APERTO] Verifica tecnica demandata a Ingegneria / Sviluppatori prima della chiusura o di eventuali downgrade/aggiornamenti di profilo.",
+      "is_action_item": true
+    },
+    {
+      "id": "other",
+      "label": "Altro (specificare motivazione)",
+      "requires_free_text": true
+    }
+  ],
+  "rules": [
+    {
+      "id": "COH-R01A",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "C",
+      "question_id": "sqli_data_exposure",
+      "when": {
+        "base_metric": { "metric": "C", "values": ["N"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "sqli_data_exposure",
+            "option_labels": ["Credenziali, Password Hash o PII Regolamentate"]
+          }
+        ]
+      },
+      "title": "Dati personali/credenziali nel DB non riflessi in Confidenzialità (Tab 1)",
+      "message": "In Tab 1 hai indicato nessun impatto sulla confidenzialità (o dati pubblici), ma in Tab 2 hai confermato presenza di credenziali, password hash o dati personali (PII) nel database. Ricontrolla la metrica Confidenzialità in Tab 1.",
+      "avit_summary": "Divergenza tra profilo base di confidenzialità (nessun dato sensibile) e conferma in triage di credenziali/dati personali nel database",
+      "audit_detail": "Tab 1 (C=None/Public) ↔ Tab 2 (sqli_data_exposure: Credenziali, Password Hash o PII Regolamentate)"
+    },
+    {
+      "id": "COH-R01B",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "medium",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "C",
+      "question_id": "sqli_data_exposure",
+      "when": {
+        "base_metric": { "metric": "C", "values": ["L"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "sqli_data_exposure",
+            "option_labels": ["Credenziali, Password Hash o PII Regolamentate"]
+          }
+        ]
+      },
+      "title": "Confidenzialità 'Interna/Bassa' in Tab 1 vs Credenziali/PII in Tab 2",
+      "message": "In Tab 1 la confidenzialità è classificata come Bassa/Interna, mentre in Tab 2 risultano credenziali o PII regolamentate nel database. Verifica se aggiornare la Confidenzialità in Tab 1.",
+      "avit_summary": "Divergenza tra profilo base di confidenzialità (dati interni) e conferma in triage di credenziali o dati personali regolamentati nel database",
+      "audit_detail": "Tab 1 (C=Low/Internal) ↔ Tab 2 (sqli_data_exposure: Credenziali, Password Hash o PII Regolamentate)"
+    },
+    {
+      "id": "COH-R02",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "info",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "C",
+      "question_id": "sqli_data_exposure",
+      "when": {
+        "base_metric": {
+          "metric": "C",
+          "values": ["H"],
+          "source": "base",
+          "require_profile_modified": true
+        },
+        "triage_answers_any": [
+          {
+            "question_id": "sqli_data_exposure",
+            "option_labels": ["Catalogo Pubblico / Dati Non Sensibili"]
+          }
+        ]
+      },
+      "title": "Confidenzialità Alta profilata in Tab 1 vs Dati Pubblici in Tab 2",
+      "message": "Hai profilato la Confidenzialità ad Alta (dati sensibili/PII) in Tab 1, ma in Tab 2 hai indicato solo catalogo pubblico / dati non sensibili. Valuta se ricalibrare Tab 1 o confermare la baseline.",
+      "avit_summary": "Divergenza tra confidenzialità alta profilata manualmente e risposta di triage su dati pubblici non sensibili",
+      "audit_detail": "Tab 1 (C=High modificato) ↔ Tab 2 (sqli_data_exposure: Catalogo Pubblico / Dati Non Sensibili)"
+    },
+    {
+      "id": "COH-R03A",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "PR",
+      "question_id": "xss_endpoint_exposure",
+      "when": {
+        "base_metric": { "metric": "PR", "values": ["H"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "xss_endpoint_exposure",
+            "option_labels": ["Pubblico / Nessuna Autenticazione"]
+          }
+        ]
+      },
+      "title": "Privilegi Elevati in Tab 1 vs Endpoint Pubblico senza Auth in Tab 2",
+      "message": "In Tab 1 sono richiesti privilegi elevati, ma in Tab 2 l'endpoint risulta pubblico senza autenticazione. Ricontrolla i Privilegi Richiesti in Tab 1 (eccezione lecita: Stored XSS iniettata da admin ed eseguita su pagina pubblica).",
+      "avit_summary": "Divergenza tra privilegi elevati nel profilo base ed endpoint pubblico senza autenticazione emerso in triage",
+      "audit_detail": "Tab 1 (PR=High) ↔ Tab 2 (xss_endpoint_exposure: Pubblico / Nessuna Autenticazione)"
+    },
+    {
+      "id": "COH-R03A-LOW",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "medium",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "PR",
+      "question_id": "xss_endpoint_exposure",
+      "when": {
+        "base_metric": { "metric": "PR", "values": ["L"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "xss_endpoint_exposure",
+            "option_labels": ["Pubblico / Nessuna Autenticazione"]
+          }
+        ]
+      },
+      "title": "Autenticazione richiesta in Tab 1 vs Endpoint Pubblico in Tab 2",
+      "message": "In Tab 1 sono richiesti privilegi utente standard, mentre in Tab 2 l'endpoint è indicato come pubblico senza autenticazione. Verifica se allineare Tab 1 (eccezione lecita: Stored XSS iniettata da utente autenticato su pagina pubblica).",
+      "avit_summary": "Divergenza tra privilegi utente nel profilo base ed endpoint pubblico senza autenticazione emerso in triage",
+      "audit_detail": "Tab 1 (PR=Low) ↔ Tab 2 (xss_endpoint_exposure: Pubblico / Nessuna Autenticazione)"
+    },
+    {
+      "id": "COH-R03B",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "PR",
+      "question_id": "gen_account_provisioning",
+      "when": {
+        "base_metric": { "metric": "PR", "values": ["H"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "gen_account_provisioning",
+            "option_labels": ["Self-Registration Pubblica / Account Facilmente Ottenibili"]
+          }
+        ]
+      },
+      "title": "Privilegi Elevati in Tab 1 vs Self-Registration Pubblica in Tab 2",
+      "message": "In Tab 1 sono richiesti privilegi elevati, ma in Tab 2 risultano account ottenibili tramite self-registration pubblica. Ricontrolla la metrica Privilegi Richiesti in Tab 1.",
+      "avit_summary": "Divergenza tra privilegi elevati nel profilo base e self-registration pubblica confermata in triage",
+      "audit_detail": "Tab 1 (PR=High) ↔ Tab 2 (gen_account_provisioning: Self-Registration Pubblica / Account Facilmente Ottenibili)"
+    },
+    {
+      "id": "COH-R05A",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "AV",
+      "when": {
+        "base_metric": { "metric": "AV", "values": ["L", "P"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "xss_endpoint_exposure",
+            "option_labels": ["Pubblico / Nessuna Autenticazione"]
+          },
+          {
+            "question_id": "cloud_public_block",
+            "option_labels": ["Nessun Blocco Centralizzato"]
+          }
+        ]
+      },
+      "title": "Vettore Locale/Fisico in Tab 1 vs Esposizione Pubblica in Tab 2",
+      "message": "In Tab 1 la vulnerabilità richiede accesso Locale o Fisico, ma in Tab 2 hai selezionato un'opzione di esposizione pubblica (che porta il vettore su rete pubblica). Ricontrolla il Vettore d'Attacco in Tab 1 o la risposta in Tab 2.",
+      "avit_summary": "Divergenza tra vettore di attacco locale o fisico nel profilo base ed esposizione pubblica confermata in triage",
+      "audit_detail": "Tab 1 (AV=Local/Physical) ↔ Tab 2 (esposizione pubblica / nessun blocco centralizzato)"
+    },
+    {
+      "id": "COH-R05B",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "medium",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "AV",
+      "when": {
+        "base_metric": { "metric": "AV", "values": ["A"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "xss_endpoint_exposure",
+            "option_labels": ["Pubblico / Nessuna Autenticazione"]
+          },
+          {
+            "question_id": "cloud_public_block",
+            "option_labels": ["Nessun Blocco Centralizzato"]
+          }
+        ]
+      },
+      "title": "Vettore Rete Adiacente/VPN in Tab 1 vs Esposizione Pubblica in Tab 2",
+      "message": "In Tab 1 l'asset è confinato su rete adiacente (VPN/DataCenter/Subnet), ma questa risposta in Tab 2 aggrava il vettore a rete pubblica/Internet. Verifica che il servizio sia effettivamente esposto pubblicamente prima di confermare.",
+      "avit_summary": "Divergenza tra vettore confinato su rete privata/adiacente nel profilo base ed esposizione pubblica indicata in triage",
+      "audit_detail": "Tab 1 (AV=Adjacent) ↔ Tab 2 (opzione che applica MAV=N)"
+    },
+    {
+      "id": "COH-R07A",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "I",
+      "when": {
+        "base_metric": { "metric": "I", "values": ["N"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "sqli_privileges",
+            "option_labels": ["DBA / Root / sa (Superuser)"]
+          },
+          {
+            "question_id": "sqli_stacked_queries",
+            "option_labels": ["Stacked Queries Abilitate"]
+          }
+        ]
+      },
+      "title": "Integrità 'None' in Tab 1 vs Privilegi DBA / Stacked Queries in Tab 2",
+      "message": "In Tab 1 non è previsto impatto sull'Integrità, ma in Tab 2 hai confermato utenza DBA/Superuser o Stacked Queries abilitate (che consentono modifica/alterazione dei dati). Ricontrolla l'Integrità in Tab 1.",
+      "avit_summary": "Divergenza tra assenza di impatto su integrità nel profilo base e privilegi elevati o stacked queries confermati sul database in triage",
+      "audit_detail": "Tab 1 (I=None) ↔ Tab 2 (sqli_privileges: DBA/Root/sa o sqli_stacked_queries: Abilitate)"
+    },
+    {
+      "id": "COH-R07B",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "A",
+      "when": {
+        "base_metric": { "metric": "A", "values": ["N"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "sqli_privileges",
+            "option_labels": ["DBA / Root / sa (Superuser)"]
+          },
+          {
+            "question_id": "sqli_stacked_queries",
+            "option_labels": ["Stacked Queries Abilitate"]
+          }
+        ]
+      },
+      "title": "Disponibilità 'None' in Tab 1 vs Privilegi DBA / Stacked Queries in Tab 2",
+      "message": "In Tab 1 non è previsto impatto sulla Disponibilità, ma in Tab 2 hai confermato utenza DBA/Superuser o Stacked Queries abilitate (con rischio di blocco/cancellazione del DB). Ricontrolla la Disponibilità in Tab 1.",
+      "avit_summary": "Divergenza tra assenza di impatto su disponibilità nel profilo base e privilegi elevati o stacked queries confermati sul database in triage",
+      "audit_detail": "Tab 1 (A=None) ↔ Tab 2 (sqli_privileges: DBA/Root/sa o sqli_stacked_queries: Abilitate)"
+    },
+    {
+      "id": "COH-R08",
+      "scope": "tab1_tab3",
+      "tabs": [1, 3],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "target_metric": "AV",
+      "when": {
+        "base_metric": { "metric": "AV", "values": ["L", "P"], "source": "base" },
+        "countermeasure_ids_any": ["CTRL-WAF", "CTRL-DDOS", "CTRL-API-GW", "CTRL-IP-ALLOWLIST"]
+      },
+      "title": "Controlli di perimetro rete/web attivi su vulnerabilità Locale/Fisica",
+      "message": "In Tab 1 il vettore d'attacco è Locale o Fisico, ma in Tab 3 risultano attive contromisure di perimetro HTTP/rete ({cms}) che non intercettano attacchi locali o fisici. Valuta di disattivarle in Tab 3 o ricontrollare il Vettore in Tab 1.",
+      "avit_summary": "Attivazione di controlli perimetrali di rete ({cms}) su una vulnerabilità con vettore di attacco locale o fisico",
+      "audit_detail": "Tab 1 (AV=Local/Physical) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-R09A",
+      "scope": "tab1_tab3",
+      "tabs": [1, 3],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "target_metric": "PR",
+      "when": {
+        "base_metric": { "metric": "PR", "values": ["N"], "source": "phase1_effective" },
+        "countermeasure_ids_any": ["CTRL-PAM"]
+      },
+      "title": "PAM attivo su vulnerabilità sfruttabile senza autenticazione",
+      "message": "Il profilo effettivo pre-mitigazione non richiede autenticazione, ma in Tab 3 è attivo il PAM ({cms}). Se il PAM funge da gateway/bastion che scherma l'intero endpoint, aggiorna Tab 1 o motiva la scelta; se invece gestisce solo credenziali di backoffice e l'endpoint resta esposto senza auth, disattivalo in Tab 3.",
+      "avit_summary": "Attivazione di gestione accessi privilegiati ({cms}) su una vulnerabilità sfruttabile senza autenticazione",
+      "audit_detail": "Tab 1/Fase 1 (PR effettivo=None) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-R09B",
+      "scope": "tab1_tab3",
+      "tabs": [1, 3],
+      "severity": "medium",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "target_metric": "PR",
+      "when": {
+        "base_metric": { "metric": "PR", "values": ["N"], "source": "phase1_effective" },
+        "countermeasure_ids_any": ["CTRL-MFA"],
+        "exclude_triage_families": ["auth_session"]
+      },
+      "title": "MFA attivo su vulnerabilità pre-autenticazione (non di login)",
+      "message": "Su un endpoint sfruttabile senza autenticazione, l'MFA ({cms}) non blocca l'exploit pre-auth e non riduce la Priority Req. 20 (è pertinente solo su flussi di login/autenticazione). Verifica se disattivarlo in Tab 3 o ricontrollare i Privilegi in Tab 1.",
+      "avit_summary": "Attivazione di autenticazione multi-fattore ({cms}) su una vulnerabilità sfruttabile senza autenticazione al di fuori dei flussi di login",
+      "audit_detail": "Tab 1/Fase 1 (PR effettivo=None, famiglia ≠ auth_session) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-R10",
+      "scope": "tab1_tab3",
+      "tabs": [1, 3],
+      "severity": "medium",
+      "reduces_risk_warning": false,
+      "target_tab": 3,
+      "target_metric": "C",
+      "when": {
+        "base_metric": { "metric": "C", "values": ["N"], "source": "phase1_effective" },
+        "countermeasure_ids_any": ["CTRL-ENC-REST", "CTRL-ENC-TRANSIT"]
+      },
+      "title": "Cifratura attiva ma nessun impatto su Confidenzialità",
+      "message": "La Confidenzialità effettiva pre-mitigazione è nulla, ma in Tab 3 risultano attive misure di cifratura ({cms}) che non hanno effetto sul calcolo del rischio. Verifica Tab 1 o rimuovi la contromisura non pertinente in Tab 3.",
+      "avit_summary": "Attivazione di misure di cifratura ({cms}) in presenza di impatto nullo sulla confidenzialità",
+      "audit_detail": "Tab 1/Fase 1 (C effettiva=None) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-R11",
+      "scope": "tab1_tab3",
+      "tabs": [1, 3],
+      "severity": "medium",
+      "reduces_risk_warning": false,
+      "target_tab": 3,
+      "target_metric": "I",
+      "when": {
+        "base_metric": { "metric": "I", "values": ["N"], "source": "phase1_effective" },
+        "countermeasure_ids_any": ["CTRL-DIG-SIGN"]
+      },
+      "title": "Firma Digitale / JWT attiva ma nessun impatto su Integrità",
+      "message": "L'Integrità effettiva pre-mitigazione è nulla, ma in Tab 3 è attiva {cms}. Verifica Tab 1 o rimuovi la contromisura non pertinente in Tab 3.",
+      "avit_summary": "Attivazione di controllo di integrità ({cms}) in presenza di impatto nullo sull'integrità",
+      "audit_detail": "Tab 1/Fase 1 (I effettiva=None) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-R12",
+      "scope": "tab1_tab3",
+      "tabs": [1, 3],
+      "severity": "medium",
+      "reduces_risk_warning": false,
+      "target_tab": 3,
+      "target_metric": "A",
+      "when": {
+        "base_metric": { "metric": "A", "values": ["N"], "source": "phase1_effective" },
+        "countermeasure_ids_any": ["CTRL-DDOS"]
+      },
+      "title": "Anti-DDoS attivo ma nessun impatto su Disponibilità",
+      "message": "La Disponibilità effettiva pre-mitigazione è nulla, ma in Tab 3 è attiva {cms}. Verifica Tab 1 o rimuovi la contromisura non pertinente in Tab 3.",
+      "avit_summary": "Attivazione di protezione Anti-DDoS ({cms}) in presenza di impatto nullo sulla disponibilità",
+      "audit_detail": "Tab 1/Fase 1 (A effettiva=None) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-R13",
+      "scope": "tab2_tab3",
+      "tabs": [2, 3],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "question_id": "auth_mfa_enforced",
+      "when": {
+        "triage_answers_any": [
+          {
+            "question_id": "auth_mfa_enforced",
+            "option_labels": ["Nessun MFA (Solo Password Singola)"]
+          }
+        ],
+        "countermeasure_ids_any": ["CTRL-MFA"]
+      },
+      "title": "Contraddizione diretta: 'Nessun MFA' in Tab 2 vs MFA attivo in Tab 3",
+      "message": "In Tab 2 hai dichiarato che non è presente MFA (solo password singola), ma in Tab 3 è attiva la contromisura {cms}. Allinea uno dei due tab.",
+      "avit_summary": "Contraddizione tra assenza di autenticazione multi-fattore dichiarata in triage e contromisura attiva ({cms})",
+      "audit_detail": "Tab 2 (auth_mfa_enforced: Nessun MFA) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-R14",
+      "scope": "tab2_tab3",
+      "tabs": [2, 3],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "question_id": "auth_lockout_rate_limit",
+      "when": {
+        "triage_answers_any": [
+          {
+            "question_id": "auth_lockout_rate_limit",
+            "option_labels": ["Nessun Controllo sui Tentativi Falliti"]
+          }
+        ],
+        "countermeasure_ids_any": ["CTRL-RATE-LIMIT"]
+      },
+      "title": "Contraddizione diretta: 'Nessun Controllo Tentativi Falliti' in Tab 2 vs Rate Limiting in Tab 3",
+      "message": "In Tab 2 hai dichiarato assenza di controlli sui tentativi falliti, ma in Tab 3 è attiva la contromisura {cms}. Allinea uno dei due tab.",
+      "avit_summary": "Contraddizione tra assenza di controlli sui tentativi falliti dichiarata in triage e contromisura attiva ({cms})",
+      "audit_detail": "Tab 2 (auth_lockout_rate_limit: Nessun Controllo) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-R15",
+      "scope": "tab2_tab3",
+      "tabs": [2, 3],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "question_id": "cloud_encryption",
+      "when": {
+        "triage_answers_any": [
+          {
+            "question_id": "cloud_encryption",
+            "option_labels": ["Nessuna Cifratura"]
+          }
+        ],
+        "countermeasure_ids_any": ["CTRL-ENC-REST"]
+      },
+      "title": "Contraddizione diretta: 'Nessuna Cifratura' in Tab 2 vs Cifratura at Rest in Tab 3",
+      "message": "In Tab 2 hai dichiarato assenza di cifratura sui dati archiviati, ma in Tab 3 è attiva la contromisura {cms}. Allinea uno dei due tab.",
+      "avit_summary": "Contraddizione tra assenza di cifratura dichiarata in triage e contromisura attiva ({cms})",
+      "audit_detail": "Tab 2 (cloud_encryption: Nessuna Cifratura) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-R16",
+      "scope": "tab2_tab3",
+      "tabs": [2, 3],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 3,
+      "question_id": "gen_logging_alerting",
+      "when": {
+        "triage_answers_any": [
+          {
+            "question_id": "gen_logging_alerting",
+            "option_labels": ["Nessun Log dei Tentativi Falliti"]
+          }
+        ],
+        "countermeasure_ids_any": ["CTRL-SIEM"]
+      },
+      "title": "Contraddizione diretta: 'Nessun Log' in Tab 2 vs SIEM attivo in Tab 3",
+      "message": "In Tab 2 hai dichiarato assenza di log dei tentativi falliti, ma in Tab 3 è attivo {cms}. Verifica se il SIEM riceve davvero i log pertinenti a questa vulnerabilità.",
+      "avit_summary": "Contraddizione tra assenza di logging sui tentativi falliti dichiarata in triage e monitoraggio centralizzato attivo ({cms})",
+      "audit_detail": "Tab 2 (gen_logging_alerting: Nessun Log) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-R17",
+      "scope": "tab2_tab3",
+      "tabs": [2, 3],
+      "severity": "medium",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "question_id": "gen_reachability",
+      "when": {
+        "triage_answers_any": [
+          {
+            "question_id": "gen_reachability",
+            "option_labels": ["Accesso Diretto all'Applicativo"]
+          }
+        ],
+        "countermeasure_ids_any": ["CTRL-WAF", "CTRL-API-GW"]
+      },
+      "title": "'Accesso Diretto' in Tab 2 vs WAF / API Gateway attivo in Tab 3",
+      "message": "In Tab 2 hai indicato accesso diretto all'applicativo senza proxy/gateway, ma in Tab 3 risulta attivo {cms}. Verifica se il traffico verso l'endpoint vulnerabile attraversa effettivamente questo controllo.",
+      "avit_summary": "Divergenza tra accesso diretto all'applicativo dichiarato in triage e controllo perimetrale attivo ({cms})",
+      "audit_detail": "Tab 2 (gen_reachability: Accesso Diretto) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-R18",
+      "scope": "tab2_tab3",
+      "tabs": [2, 3],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "question_id": "ssrf_network_egress",
+      "when": {
+        "triage_answers_any": [
+          {
+            "question_id": "ssrf_network_egress",
+            "option_labels": ["Nessun Filtro di Uscita verso la LAN/VPC"]
+          }
+        ],
+        "countermeasure_ids_any": ["CTRL-NET-SEG"]
+      },
+      "title": "Nessun filtro Egress in Tab 2 vs Segmentazione di Rete attiva in Tab 3",
+      "message": "In Tab 2 confermi l'assenza di filtri di uscita verso LAN/VPC (egress/East-West), ma in Tab 3 è attiva {cms}. Se la segmentazione protegge solo l'ingresso (ingress/DMZ) ma non l'uscita del server, non mitiga questa SSRF: valuta di disattivarla in Tab 3.",
+      "avit_summary": "Divergenza tra assenza di filtri di rete in uscita dichiarata in triage e segmentazione di rete attiva ({cms})",
+      "audit_detail": "Tab 2 (ssrf_network_egress: Nessun Filtro Egress) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-R19",
+      "scope": "tab2_tab3",
+      "tabs": [2, 3],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "question_id": "xss_endpoint_exposure",
+      "when": {
+        "triage_answers_any": [
+          {
+            "question_id": "xss_endpoint_exposure",
+            "option_labels": ["Pubblico / Nessuna Autenticazione"]
+          }
+        ],
+        "countermeasure_ids_any": ["CTRL-MFA", "CTRL-PAM", "CTRL-IP-ALLOWLIST"]
+      },
+      "title": "Endpoint Pubblico senza Auth in Tab 2 vs MFA/PAM/Allowlist attivi in Tab 3",
+      "message": "In Tab 2 hai confermato che l'endpoint è pubblico senza autenticazione, ma in Tab 3 sono attive restrizioni d'accesso ({cms}). Disattiva le misure non applicabili all'endpoint pubblico in Tab 3 o ricontrolla Tab 2.",
+      "avit_summary": "Contraddizione tra endpoint pubblico senza autenticazione confermato in triage e restrizioni di accesso attive ({cms})",
+      "audit_detail": "Tab 2 (xss_endpoint_exposure: Pubblico / Nessuna Auth) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-R20",
+      "scope": "tab2_tab3",
+      "tabs": [2, 3],
+      "severity": "medium",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "question_id": "cloud_public_block",
+      "when": {
+        "triage_answers_any": [
+          {
+            "question_id": "cloud_public_block",
+            "option_labels": ["Nessun Blocco Centralizzato"]
+          }
+        ],
+        "countermeasure_ids_any": ["CTRL-NET-SEG", "CTRL-IP-ALLOWLIST"]
+      },
+      "title": "Nessun blocco centralizzato in Tab 2 vs Segmentazione / IP Allowlist in Tab 3",
+      "message": "In Tab 2 non risulta un blocco centralizzato di esposizione pubblica (es. SCP), mentre in Tab 3 è attiva {cms}. Verifica che il controllo locale/perimetrale copra effettivamente la risorsa esposta.",
+      "avit_summary": "Divergenza tra assenza di blocco centralizzato dell'esposizione pubblica in triage e restrizioni di rete locali attive ({cms})",
+      "audit_detail": "Tab 2 (cloud_public_block: Nessun Blocco Centralizzato) ↔ Tab 3 ({cm_ids})"
+    }
+  ]
+}

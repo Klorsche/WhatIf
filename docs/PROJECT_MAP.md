@@ -15,9 +15,10 @@
 | **Tassonomia CVSS Fastweb & Esempi Operativi** (Tab 1) | `backend/data/cvss_submetrics.json` | **310 KB** — cerca per chiave, non leggere tutto |
 | **Domande Triage Ingegneria** (Tab 2, link a Tab 3, aggravanti) | `backend/data/technical_triage_questions.json` | ~34 KB |
 | **Contromisure Pertinenti** (Tab 3) | `backend/data/countermeasures.json` | ~38 KB |
+| **Regole Coerenza Cross-Tab & Giustificazioni** (Tab 1↔2↔3) | `backend/data/coherence_rules.json` | ~15 KB |
 | **Contesto Asset** (System/Data Mapping base) | `backend/data/context_questions.json` | ~11 KB |
 | **Catalogo Vulnerabilità ServiceNow** | `backend/data/sn_vul_app_vul_entry_cleaned.json` | **2 MB — MAI leggere per intero!** Usa script/grep |
-| **Interfaccia Web & Verbale Markdown / Note AVIT** (Vue 3 / PrimeVue / Tailwind) | `frontend/src/App.vue` | **112 KB** — usa ricerche mirate/range di righe |
+| **Interfaccia Web & Verbale Markdown / Note AVIT** (Vue 3 / PrimeVue / Tailwind) | `frontend/src/App.vue`, `frontend/src/components/CoherenceWarningBox.vue` | `App.vue` **120 KB** — usa ricerche mirate/range di righe |
 | **Suite Test Automatici Backend** (`TC-*`) | `backend/api/tests.py` | **136 KB** — cerca per `TC-` o classe di test |
 | **Backlog Idee Attive / Archivio Validate** | `docs/IDEAS_BACKLOG.md` / `docs/archive/IDEAS_DONE.md` | Non leggere `archive/` salvo necessità storica |
 | **Test List Vivente QA** | `docs/QA_TEST_LIST.md` | **42 KB** — leggi solo le sezioni pertinenti |

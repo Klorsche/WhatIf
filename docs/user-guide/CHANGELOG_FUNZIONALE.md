@@ -4,6 +4,16 @@
 
 ---
 
+## `IDEA-19` — Controllo di Coerenza Cross-Tab (Tab 1 ↔ Tab 2 ↔ Tab 3) & Giustificazione Analista *(Validata)*
+
+### Cosa è stato migliorato (in parole semplici)
+- **Avvisi automatici di incoerenza tra Tab (non bloccanti)**: se compili scelte in palese contraddizione tra **`1. Profilazione & CVSS`**, **`2. Domande Triage Ingegneria`** e **`3. Contromisure Pertinenti`** (es. *Confidenzialità None/Public* in Tab 1 ma *Credenziali/PII nel DB* in Tab 2, oppure *Nessun MFA* in Tab 2 ma *MFA attivo* in Tab 3), il tool segnala l'incoerenza con un badge **`⚠ N`** sulla Tab Bar e un riquadro contestuale **senza modificare automaticamente il Base Score**.
+- **Azioni rapide sul posto**: pulsante **"Ricontrolla Tab X →"** (con salto diretto ed evidenziazione della metrica in Tab 1) e pulsante **"Disattiva contromisura"** nei Tab 3 e 4.
+- **Possibilità di "difendere" l'incoerenza**: l'analista può selezionare una delle motivazioni predefinite (incluso **`⏳ Action Item aperto`** e fallback ***Altro*** con testo libero min. 20 caratteri), con avvertenza 2LoD quando resta attiva una contromisura preventiva che abbassa score/Priority.
+- **Tracciabilità nel Verbale & Note AVIT**: sia le incoerenze aperte/Action Item sia quelle giustificate vengono riportate in linguaggio parlante nelle **Note AVIT** e nel **Verbale Tecnico completo** (con dettaglio tecnico nella sezione Audit).
+
+---
+
 ## `IDEA-12` — Hardening Pre-Produzione Configurazione Backend *(Validata)*
 
 - **`DEBUG`, `SECRET_KEY`, `ALLOWED_HOSTS` e `CORS_ALLOWED_ORIGINS`** ora sono letti da variabili d'ambiente in `docker-compose.yml` con default sicuri (`DEBUG=False`, nessun wildcard `*` su host o CORS).

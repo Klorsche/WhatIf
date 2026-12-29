@@ -17,6 +17,7 @@
 | `IDEA-15` | **Tab 2 Attivo ↔ Tab 3**: auto-attivazione contromisure da Mitiganti, Aggravanti real-time su score/delta & Reset risposte | `P1` | `Validata` |
 | `IDEA-16` | **CVSS Fastweb (Label Custom Aziendali)**: mappatura 1:1 su CVSS 3.1, allineamento ServiceNow & link a mitiganti/aggravanti | `P1` | `Validata` |
 | `IDEA-18` | **UI Priority-First, Linguaggio Parlante PM & Note AVIT**: rimozione sigle Environmental in primo piano, associazione 1:1 Esempi→Label Fastweb, allineamento VPN Corporate (`AV:A`) | `P1` | `Validata` |
+| `IDEA-19` | **Controllo di Coerenza Cross-Tab (Tab 1 ↔ Tab 2 ↔ Tab 3) & Giustificazione Analista**: alert non bloccanti, salto rapido al Tab, 6 motivazioni (+ Action Item / Altro), tracciamento Verbale & Note AVIT | `P1` | `Validata` |
 
 ---
 
@@ -58,6 +59,17 @@
   1. **Gerarchia Priority-First & Note pronte per AVIT ServiceNow**: mettere in primo piano la Priorità risultante e le giustificazioni parlanti pronte per le note AVIT su ServiceNow.
   2. **Dettaglio Audit in secondo piano**: mantenere CVSS Contextualized, delta e vettore tecnico in area secondaria/discreta.
   3. **Effetto parlante sul contesto**: sostituire le sigle criptiche `MAV/MAC/MPR/MC/MI/MA/MS/CR` con label parlanti (verso mitigante/aggravante e voci del Base Score impattate).
+
+---
+
+### `IDEA-19` — Controllo di Coerenza Cross-Tab (Tab 1 ↔ Tab 2 ↔ Tab 3) & Giustificazione Analista
+- **Origine**: Feedback sul campo del Product Owner (29/12/2026) su un caso di *NoSQL Injection* profilato senza dati personali in Tab 1 ma con PII confermate nel DB in Tab 2.
+- **Obiettivo & Realizzazione**:
+  1. **Catalogo 100% data-driven** (`backend/data/coherence_rules.json` — 24 regole su Tab 1↔2, Tab 1↔3 e Tab 2↔3) valutato in `backend/api/engine.py` (`evaluate_coherence_warnings`, zero ID hardcoded, zero impatto su formule CVSS/Req. 20, guardie `phase1_effective` su R09/R10/R11/R12, `require_profile_modified` su R02 ed esclusione `auth_session` su R09B).
+  2. **Segnalazione non bloccante & controllo manuale** (`frontend/src/components/CoherenceWarningBox.vue`, `frontend/src/App.vue`): badge `⚠ N` nella Tab Bar, box contestuali nei Tab 1/2/3/4, salto rapido con evidenziazione della metrica in Tab 1 e pulsante *"Disattiva contromisura"* in Tab 3/4.
+  3. **Giustificazione analista & Governance 2LoD**: 6 motivazioni predefinite (con filtraggio `exclude_when_reduces_risk` sui casi in cui una CM Preventiva sta abbassando lo score/Priority, stato distinto ambra `⏳ Action Item aperto`, fallback *"Altro"* sanitizzato `sanitizeSingleLine` min. 20 / max 1000 caratteri, avvertenza anti-elusione 2LoD, firma deterministica anti-piggybacking).
+  4. **Verbale Tecnico & Note AVIT**: tracciamento *plain-text* (zero codici raw) nelle Note AVIT + sezione parlante e blocco Audit nel Verbale Tecnico completo.
+- **Validazione**: Audit preventivo e post-implementazione `01-cyber-functional-analyst`, suite `07-qa-tester` (`TC-COH-01`..`TC-COH-14`, 85/85 test backend + build Vite), stress-test & hardening `08-security-architect`.
   4. **Associazione 1:1 degli Esempi Operativi alle singole label Fastweb**: collegare ciascuno dei 39 esempi storici alla label Fastweb più pertinente.
   5. **Allineamento policy VPN Corporate (`AV:A`)**: allineata `domain_note` di `VPN` alla policy aziendale Fastweb.
 

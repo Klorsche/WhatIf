@@ -10,6 +10,7 @@ from .engine import (
     clean_vulnerability_record,
     enrich_countermeasures_for_api,
     enrich_triage_questions_for_api,
+    get_coherence_ui_config,
     is_valid_cvss3_vector,
     load_cvss_submetrics,
     load_priority_matrix,
@@ -57,6 +58,7 @@ def get_data(request):
         "context_questions": questions,
         "technical_triage_questions": enriched_tech_questions,
         "priority_matrix": load_priority_matrix(),
+        "coherence_config": get_coherence_ui_config(),
     })
 
 

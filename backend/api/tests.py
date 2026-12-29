@@ -3243,3 +3243,558 @@ class PriorityMatrixTests(SimpleTestCase):
         self.assertFalse(settings.CORS_ALLOW_ALL_ORIGINS)
         self.assertNotIn("*", settings.ALLOWED_HOSTS)
         self.assertIn("http://localhost:5173", settings.CORS_ALLOWED_ORIGINS)
+
+
+class CoherenceRulesTestCase(SimpleTestCase):
+    """IDEA-19: Test suite per controllo di coerenza cross-tab (Tab 1 <-> Tab 2 <-> Tab 3)."""
+
+    def test_get_data_exposes_coherence_config(self):
+        """TC-COH-01: GET /api/data/ espone coherence_config con 6 motivazioni, min_chars=20 e avviso 2LoD."""
+        resp = self.client.get("/api/data/")
+        self.assertEqual(resp.status_code, 200)
+        cfg = resp.json().get("coherence_config")
+        self.assertIsInstance(cfg, dict)
+        self.assertEqual(cfg.get("reason_min_chars"), 20)
+        self.assertTrue(cfg.get("anti_elusion_warning"))
+        presets = cfg.get("justification_presets")
+        self.assertEqual(len(presets), 6)
+        self.assertTrue(any(p.get("requires_free_text") for p in presets))
+
+    def test_tab1_tab2_confidentiality_vs_sqli_pii(self):
+        """TC-COH-02: C:N / C:L in Tab 1 + Credenziali/PII in Tab 2 generano COH-R01A / COH-R01B; C:H nessun warning."""
+        triage = {"sqli_data_exposure": "Credenziali, Password Hash o PII Regolamentate"}
+        res_n = calculate_real_risk("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:L", [], triage)
+        ids_n = [w["id"] for w in res_n["coherence_warnings"]]
+        self.assertIn("COH-R01A", ids_n)
+        self.assertNotIn("COH-R01B", ids_n)
+
+        res_l = calculate_real_risk("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:H/A:L", [], triage)
+        ids_l = [w["id"] for w in res_l["coherence_warnings"]]
+        self.assertIn("COH-R01B", ids_l)
+
+        res_h = calculate_real_risk("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:L", [], triage)
+        ids_h = [w["id"] for w in res_h["coherence_warnings"]]
+        self.assertNotIn("COH-R01A", ids_h)
+        self.assertNotIn("COH-R01B", ids_h)
+
+    def test_tab1_tab2_r02_requires_profile_modified(self):
+        """TC-COH-03: COH-R02 (C:H vs Catalogo Pubblico) scatta solo se C è stata modificata in Tab 1."""
+        triage = {"sqli_data_exposure": "Catalogo Pubblico / Dati Non Sensibili"}
+        vec_h = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        vec_cat_l = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:H/A:H"
+
+        res_unmodified = calculate_real_risk(vec_h, [], triage, catalog_vector_str=vec_h)
+        self.assertNotIn("COH-R02", [w["id"] for w in res_unmodified["coherence_warnings"]])
+
+        res_modified = calculate_real_risk(vec_h, [], triage, catalog_vector_str=vec_cat_l)
+        self.assertIn("COH-R02", [w["id"] for w in res_modified["coherence_warnings"]])
+
+    def test_removed_false_positive_rules_do_not_trigger(self):
+        """TC-COH-04: Nessun falso positivo su PR:N+Area Riservata, S:C+Sandbox o S:U+DBA."""
+        res_xss = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+            [],
+            {
+                "xss_endpoint_exposure": "Area Riservata / Solo Operatori Interni",
+                "xss_domain_isolation": "Dominio Dedicato / Sandbox Isolato",
+            },
+        )
+        self.assertEqual(res_xss["coherence_warnings"], [])
+
+        res_sqli = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            [],
+            {"sqli_privileges": "DBA / Root / sa (Superuser)"},
+        )
+        self.assertEqual(res_sqli["coherence_warnings"], [])
+
+    def test_tab1_tab3_av_local_and_pr_none_pam_mfa(self):
+        """TC-COH-05: AV:L+WAF -> COH-R08; PR:N+PAM -> COH-R09A; PR:N+MFA -> COH-R09B solo se famiglia != auth_session."""
+        res_local = calculate_real_risk("CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H", ["CTRL-WAF"], {})
+        w_local = {w["id"]: w for w in res_local["coherence_warnings"]}
+        self.assertIn("COH-R08", w_local)
+        self.assertTrue(w_local["COH-R08"]["reduces_risk_warning"])
+
+        res_pam = calculate_real_risk("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", ["CTRL-PAM"], {})
+        self.assertIn("COH-R09A", [w["id"] for w in res_pam["coherence_warnings"]])
+
+        res_mfa_sqli = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            ["CTRL-MFA"],
+            {},
+            triage_family="sqli",
+        )
+        self.assertIn("COH-R09B", [w["id"] for w in res_mfa_sqli["coherence_warnings"]])
+
+        res_mfa_auth = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            ["CTRL-MFA"],
+            {},
+            triage_family="auth_session",
+        )
+        self.assertNotIn("COH-R09B", [w["id"] for w in res_mfa_auth["coherence_warnings"]])
+
+    def test_tab1_tab3_phase1_effective_guard_on_r10(self):
+        """TC-COH-06: C:N+CTRL-ENC-REST attiva COH-R10 senza aggravanti, ma NON scatta se Tab 2 porta MC:H."""
+        vec_cn = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:L"
+        res_plain = calculate_real_risk(vec_cn, ["CTRL-ENC-REST"], {})
+        self.assertIn("COH-R10", [w["id"] for w in res_plain["coherence_warnings"]])
+
+        res_aggr = calculate_real_risk(
+            vec_cn,
+            ["CTRL-ENC-REST"],
+            {"sqli_data_exposure": "Credenziali, Password Hash o PII Regolamentate"},
+        )
+        ids_aggr = [w["id"] for w in res_aggr["coherence_warnings"]]
+        self.assertIn("COH-R01A", ids_aggr)
+        self.assertNotIn("COH-R10", ids_aggr)
+
+    def test_tab2_tab3_direct_contradictions(self):
+        """TC-COH-07: Contraddizioni dirette Tab 2 <-> Tab 3 (MFA, Rate Limit, Cifratura, SIEM, Egress, XSS Pubblico)."""
+        vec = "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"
+        res_auth = calculate_real_risk(
+            vec,
+            ["CTRL-MFA", "CTRL-RATE-LIMIT", "CTRL-SIEM"],
+            {
+                "auth_mfa_enforced": "Nessun MFA (Solo Password Singola)",
+                "auth_lockout_rate_limit": "Nessun Controllo sui Tentativi Falliti",
+                "gen_logging_alerting": "Nessun Log dei Tentativi Falliti",
+            },
+        )
+        ids_auth = [w["id"] for w in res_auth["coherence_warnings"]]
+        self.assertIn("COH-R13", ids_auth)
+        self.assertIn("COH-R14", ids_auth)
+        self.assertIn("COH-R16", ids_auth)
+
+        res_cloud = calculate_real_risk(
+            vec,
+            ["CTRL-ENC-REST"],
+            {"cloud_encryption": "Nessuna Cifratura"},
+        )
+        self.assertIn("COH-R15", [w["id"] for w in res_cloud["coherence_warnings"]])
+
+        res_ssrf = calculate_real_risk(
+            vec,
+            ["CTRL-NET-SEG"],
+            {"ssrf_network_egress": "Nessun Filtro di Uscita verso la LAN/VPC"},
+        )
+        self.assertIn("COH-R18", [w["id"] for w in res_ssrf["coherence_warnings"]])
+
+        res_xss = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+            ["CTRL-IP-ALLOWLIST"],
+            {"xss_endpoint_exposure": "Pubblico / Nessuna Autenticazione"},
+        )
+        self.assertIn("COH-R19", [w["id"] for w in res_xss["coherence_warnings"]])
+
+    def test_coherence_avit_summaries_have_no_raw_codes(self):
+        """TC-COH-08: Nessun codice CVSS raw o ID CTRL- nei testi avit_summary di coherence_rules.json."""
+        from .engine import load_coherence_rules
+        cfg = load_coherence_rules()
+        for rule in cfg.get("rules", []):
+            avit = rule.get("avit_summary", "")
+            self.assertNotIn("CTRL-", avit, f"Raw CTRL- ID found in {rule.get('id')}")
+            for raw_code in ("MAV:", "MPR:", "MAC:", "AV:", "PR:", "C:N", "C:H", "I:N", "A:N"):
+                self.assertNotIn(raw_code, avit, f"Raw CVSS token {raw_code} in {rule.get('id')}")
+
+    def test_calculate_endpoint_coherence_warnings_non_blocking(self):
+        """TC-COH-09: POST /api/calculate/ espone coherence_warnings (es. NoSQL Injection C:N + PII -> COH-R01A) senza alterare score o action_priority."""
+        client = APIClient()
+
+        # 1. End-to-end API: NoSQL Injection profilata C:N + PII -> COH-R01A
+        resp = client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:L",
+                "catalog_vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:L",
+                "active_countermeasures": [],
+                "technical_answers": {
+                    "sqli_data_exposure": "Credenziali, Password Hash o PII Regolamentate"
+                },
+                "triage_family": "sqli",
+            },
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        warnings = {w["id"]: w for w in body.get("coherence_warnings", [])}
+        self.assertIn("COH-R01A", warnings)
+        self.assertEqual(warnings["COH-R01A"]["scope"], "tab1_tab2")
+        self.assertEqual(warnings["COH-R01A"]["severity"], "high")
+        self.assertEqual(warnings["COH-R01A"]["target_tab"], 1)
+        self.assertEqual(warnings["COH-R01A"]["target_metric"], "C")
+        self.assertFalse(warnings["COH-R01A"]["reduces_risk_warning"])
+        self.assertTrue(warnings["COH-R01A"].get("avit_summary"))
+        self.assertTrue(warnings["COH-R01A"].get("audit_detail"))
+
+        # Scores and priority must match pure CVSS + Req. 20 (unaffected by coherence rule)
+        self.assertEqual(body["original_score"], 6.5)
+        self.assertEqual(body["aggravated_score"], float(CVSS3(body["aggravated_vector"]).environmental_score))
+        self.assertEqual(body["real_risk_score"], body["aggravated_score"])
+        self.assertEqual(body["priority_final"]["code"], "P1")
+        self.assertIn("Emergency", body["action_priority"])
+
+        # 2. Pure observational coherence rule (COH-R16: gen_logging_alerting Neutro + CTRL-SIEM Detective):
+        # baseline vs warning-active produce identical scores & priority
+        vec_h = "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:L/A:N"
+
+        res_no_coh = client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": vec_h,
+                "catalog_vector": vec_h,
+                "active_countermeasures": [],
+                "technical_answers": {},
+            },
+            format="json",
+        )
+        res_with_coh = client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": vec_h,
+                "catalog_vector": vec_h,
+                "active_countermeasures": ["CTRL-SIEM"],
+                "technical_answers": {
+                    "gen_logging_alerting": "Nessun Log dei Tentativi Falliti",
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(res_no_coh.status_code, 200)
+        self.assertEqual(res_with_coh.status_code, 200)
+        d0 = res_no_coh.json()
+        d1 = res_with_coh.json()
+        self.assertEqual(d0["coherence_warnings"], [])
+        self.assertEqual([w["id"] for w in d1["coherence_warnings"]], ["COH-R16"])
+        self.assertEqual(d1["original_score"], d0["original_score"])
+        self.assertEqual(d1["aggravated_score"], d0["aggravated_score"])
+        self.assertEqual(d1["real_risk_score"], d0["real_risk_score"])
+        self.assertEqual(d1["action_priority"], d0["action_priority"])
+
+    def test_tab1_tab2_remaining_rules_r03_r05_r07(self):
+        """TC-COH-10: Copertura completa regole Tab 1 <-> Tab 2 (COH-R03A, COH-R03A-LOW, COH-R03B, COH-R05A, COH-R05B, COH-R07A, COH-R07B)."""
+        # COH-R03A (PR:H) & COH-R03A-LOW (PR:L) vs xss_endpoint_exposure Pubblico
+        r03a = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:H/UI:R/S:C/C:L/I:L/A:N",
+            [],
+            {"xss_endpoint_exposure": "Pubblico / Nessuna Autenticazione"},
+        )
+        self.assertIn("COH-R03A", [w["id"] for w in r03a["coherence_warnings"]])
+        self.assertNotIn("COH-R03A-LOW", [w["id"] for w in r03a["coherence_warnings"]])
+
+        r03a_low = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:C/C:L/I:L/A:N",
+            [],
+            {"xss_endpoint_exposure": "Pubblico / Nessuna Autenticazione"},
+        )
+        self.assertIn("COH-R03A-LOW", [w["id"] for w in r03a_low["coherence_warnings"]])
+        self.assertNotIn("COH-R03A", [w["id"] for w in r03a_low["coherence_warnings"]])
+
+        # COH-R03B (PR:H vs Self-Registration Pubblica)
+        r03b = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:L/A:N",
+            [],
+            {"gen_account_provisioning": "Self-Registration Pubblica / Account Facilmente Ottenibili"},
+        )
+        self.assertIn("COH-R03B", [w["id"] for w in r03b["coherence_warnings"]])
+
+        # PR:N should not trigger COH-R03A, COH-R03A-LOW, or COH-R03B
+        r03_none = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+            [],
+            {
+                "xss_endpoint_exposure": "Pubblico / Nessuna Autenticazione",
+                "gen_account_provisioning": "Self-Registration Pubblica / Account Facilmente Ottenibili",
+            },
+        )
+        self.assertEqual(r03_none["coherence_warnings"], [])
+
+        # COH-R05A (AV:L / AV:P vs Public exposure) & COH-R05B (AV:A vs Public exposure)
+        for av_val in ("L", "P"):
+            res_xss_pub = calculate_real_risk(
+                f"CVSS:3.1/AV:{av_val}/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N",
+                [],
+                {"xss_endpoint_exposure": "Pubblico / Nessuna Autenticazione"},
+            )
+            self.assertIn("COH-R05A", [w["id"] for w in res_xss_pub["coherence_warnings"]])
+
+            res_cloud_pub = calculate_real_risk(
+                f"CVSS:3.1/AV:{av_val}/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N",
+                [],
+                {"cloud_public_block": "Nessun Blocco Centralizzato"},
+            )
+            self.assertIn("COH-R05A", [w["id"] for w in res_cloud_pub["coherence_warnings"]])
+
+        r05b_xss = calculate_real_risk(
+            "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N",
+            [],
+            {"xss_endpoint_exposure": "Pubblico / Nessuna Autenticazione"},
+        )
+        self.assertIn("COH-R05B", [w["id"] for w in r05b_xss["coherence_warnings"]])
+
+        r05b_cloud = calculate_real_risk(
+            "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N",
+            [],
+            {"cloud_public_block": "Nessun Blocco Centralizzato"},
+        )
+        self.assertIn("COH-R05B", [w["id"] for w in r05b_cloud["coherence_warnings"]])
+
+        # COH-R07A (I:N) & COH-R07B (A:N) vs DBA / Stacked Queries
+        for ans in (
+            {"sqli_privileges": "DBA / Root / sa (Superuser)"},
+            {"sqli_stacked_queries": "Stacked Queries Abilitate"},
+        ):
+            r07_both = calculate_real_risk("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N", [], ans)
+            ids_both = {w["id"] for w in r07_both["coherence_warnings"]}
+            self.assertIn("COH-R07A", ids_both)
+            self.assertIn("COH-R07B", ids_both)
+
+            r07_none = calculate_real_risk("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:L", [], ans)
+            ids_none = {w["id"] for w in r07_none["coherence_warnings"]}
+            self.assertNotIn("COH-R07A", ids_none)
+            self.assertNotIn("COH-R07B", ids_none)
+
+    def test_tab1_tab3_and_tab2_tab3_remaining_rules_r11_r12_r17_r20(self):
+        """TC-COH-11: Copertura COH-R11 (I:N+DIG-SIGN), COH-R12 (A:N+DDOS), COH-R17 (Accesso Diretto+WAF/API-GW) e COH-R20 (No Cloud Block+NET-SEG/IP-ALLOWLIST)."""
+        # COH-R11: I:N + CTRL-DIG-SIGN triggers, I:L does not, and Phase 1 MI:H suppresses COH-R11
+        r11_hit = calculate_real_risk("CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:L", ["CTRL-DIG-SIGN"], {})
+        self.assertIn("COH-R11", [w["id"] for w in r11_hit["coherence_warnings"]])
+
+        r11_low = calculate_real_risk("CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:L/A:L", ["CTRL-DIG-SIGN"], {})
+        self.assertNotIn("COH-R11", [w["id"] for w in r11_low["coherence_warnings"]])
+
+        r11_phase1 = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:L",
+            ["CTRL-DIG-SIGN"],
+            {"sqli_privileges": "DBA / Root / sa (Superuser)"},
+        )
+        ids_r11_p1 = [w["id"] for w in r11_phase1["coherence_warnings"]]
+        self.assertIn("COH-R07A", ids_r11_p1)
+        self.assertNotIn("COH-R11", ids_r11_p1)
+
+        # COH-R12: A:N + CTRL-DDOS triggers, A:L does not, and Phase 1 MA:H suppresses COH-R12
+        r12_hit = calculate_real_risk("CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:L/A:N", ["CTRL-DDOS"], {})
+        self.assertIn("COH-R12", [w["id"] for w in r12_hit["coherence_warnings"]])
+
+        r12_low = calculate_real_risk("CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:L/A:L", ["CTRL-DDOS"], {})
+        self.assertNotIn("COH-R12", [w["id"] for w in r12_low["coherence_warnings"]])
+
+        r12_phase1 = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:L/A:N",
+            ["CTRL-DDOS"],
+            {"sqli_stacked_queries": "Stacked Queries Abilitate"},
+        )
+        ids_r12_p1 = [w["id"] for w in r12_phase1["coherence_warnings"]]
+        self.assertIn("COH-R07B", ids_r12_p1)
+        self.assertNotIn("COH-R12", ids_r12_p1)
+
+        # COH-R17: gen_reachability Accesso Diretto vs CTRL-WAF / CTRL-API-GW
+        for cm_id in ("CTRL-WAF", "CTRL-API-GW"):
+            r17 = calculate_real_risk(
+                "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+                [cm_id],
+                {"gen_reachability": "Accesso Diretto all'Applicativo"},
+            )
+            w17 = {w["id"]: w for w in r17["coherence_warnings"]}
+            self.assertIn("COH-R17", w17)
+            self.assertTrue(w17["COH-R17"]["reduces_risk_warning"])
+            self.assertIn(cm_id, w17["COH-R17"]["countermeasure_ids"])
+
+        # COH-R20: cloud_public_block Nessun Blocco Centralizzato vs CTRL-NET-SEG / CTRL-IP-ALLOWLIST
+        for cm_id in ("CTRL-NET-SEG", "CTRL-IP-ALLOWLIST"):
+            r20 = calculate_real_risk(
+                "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+                [cm_id],
+                {"cloud_public_block": "Nessun Blocco Centralizzato"},
+            )
+            w20 = {w["id"]: w for w in r20["coherence_warnings"]}
+            self.assertIn("COH-R20", w20)
+            self.assertTrue(w20["COH-R20"]["reduces_risk_warning"])
+            self.assertIn(cm_id, w20["COH-R20"]["countermeasure_ids"])
+
+    def test_coherence_rules_json_schema_integrity(self):
+        """TC-COH-12: Integrità schema coherence_rules.json contro technical_triage_questions.json, countermeasures.json e metriche Base CVSS."""
+        from .engine import load_coherence_rules, load_triage_families
+
+        cfg = load_coherence_rules()
+        families = load_triage_families()
+        tq_map = load_triage_questions_map()
+        cm_map = load_countermeasures_map()
+
+        question_options = {
+            qid: set(q.get("options_by_label", {}).keys())
+            for qid, q in tq_map.items()
+        }
+
+        self.assertGreaterEqual(int(cfg.get("reason_min_chars", 0)), 20)
+        self.assertTrue(cfg.get("anti_elusion_warning"))
+        presets = cfg.get("justification_presets", [])
+        self.assertEqual(len(presets), 6)
+        self.assertTrue(any(p.get("requires_free_text") for p in presets))
+
+        rules = cfg.get("rules", [])
+        self.assertEqual(len(rules), 24)
+        seen_ids = set()
+        valid_base_metrics = set(REQUIRED_BASE_METRICS)
+        valid_scopes = {"tab1_tab2", "tab1_tab3", "tab2_tab3"}
+        valid_severities = {"high", "medium", "info"}
+
+        for rule in rules:
+            rid = rule.get("id")
+            self.assertTrue(rid, "Rule missing id")
+            self.assertNotIn(rid, seen_ids, f"Duplicate coherence rule id: {rid}")
+            seen_ids.add(rid)
+
+            self.assertIn(rule.get("scope"), valid_scopes, f"Invalid scope in {rid}")
+            self.assertIn(rule.get("severity"), valid_severities, f"Invalid severity in {rid}")
+            self.assertIn(rule.get("target_tab"), {1, 2, 3}, f"Invalid target_tab in {rid}")
+            self.assertIsInstance(rule.get("tabs"), list)
+            self.assertTrue(all(t in {1, 2, 3} for t in rule["tabs"]), f"Invalid tabs in {rid}")
+            for text_field in ("title", "message", "avit_summary", "audit_detail"):
+                val = rule.get(text_field)
+                self.assertTrue(val, f"Missing {text_field} in {rid}")
+                # Only allowed placeholders {cms} and {cm_ids}
+                stripped = val.replace("{cms}", "").replace("{cm_ids}", "")
+                self.assertNotIn("{", stripped, f"Unexpected placeholder in {rid}.{text_field}: {val}")
+                self.assertNotIn("}", stripped, f"Unexpected placeholder in {rid}.{text_field}: {val}")
+
+            target_metric = rule.get("target_metric")
+            if target_metric is not None:
+                self.assertIn(target_metric, valid_base_metrics, f"Invalid target_metric {target_metric} in {rid}")
+
+            top_qid = rule.get("question_id")
+            if top_qid is not None:
+                self.assertIn(top_qid, question_options, f"Unknown rule question_id {top_qid} in {rid}")
+
+            when = rule.get("when", {})
+            self.assertIsInstance(when, dict, f"Invalid when block in {rid}")
+
+            bm = when.get("base_metric")
+            if bm is not None:
+                self.assertIn(bm.get("metric"), valid_base_metrics, f"Invalid when.base_metric in {rid}")
+                self.assertTrue(bm.get("values"), f"Empty base_metric.values in {rid}")
+                self.assertIn(bm.get("source", "base"), {"base", "phase1_effective"}, f"Invalid source in {rid}")
+
+            for tc in when.get("triage_answers_any", []):
+                qid = tc.get("question_id")
+                self.assertIn(qid, question_options, f"Unknown triage question_id {qid} in {rid}")
+                labels = tc.get("option_labels", [])
+                self.assertTrue(labels, f"Empty option_labels for {qid} in {rid}")
+                for lbl in labels:
+                    self.assertIn(
+                        lbl,
+                        question_options[qid],
+                        f"Unknown option label {lbl!r} for question {qid} in {rid}",
+                    )
+
+            for cid in when.get("countermeasure_ids_any", []):
+                self.assertIn(cid, cm_map, f"Unknown countermeasure id {cid} in {rid}")
+
+            for fam_id in when.get("exclude_triage_families", []):
+                self.assertIn(fam_id, families, f"Unknown excluded triage family {fam_id} in {rid}")
+
+    def test_frontend_coherence_static_contract(self):
+        """TC-COH-13: Contratto frontend statico su App.vue e CoherenceWarningBox.vue (zero v-html, zero CTRL- hardcoded, wiring completo)."""
+        app_vue = BASE_DIR.parent / "frontend" / "src" / "App.vue"
+        box_vue = BASE_DIR.parent / "frontend" / "src" / "components" / "CoherenceWarningBox.vue"
+        if not app_vue.exists() or not box_vue.exists():
+            self.skipTest("frontend/src not mounted inside backend container")
+
+        app_source = app_vue.read_text(encoding="utf-8")
+        box_source = box_vue.read_text(encoding="utf-8")
+
+        for label, src in (("App.vue", app_source), ("CoherenceWarningBox.vue", box_source)):
+            self.assertNotIn("v-html", src, f"Forbidden v-html in {label}")
+            self.assertNotIn("CTRL-", src, f"Hardcoded CTRL- ID found in {label}")
+
+        for token in (
+            "CoherenceWarningBox",
+            "coherence_config",
+            "coherence_warnings",
+            "VERIFICA COERENZA CROSS-TAB",
+            "Verifica di Coerenza Cross-Tab",
+            "coherenceJustifications",
+            "coherenceWarningKey",
+            "getWarningStatus",
+            "isWarningJustified",
+            "coherenceOpenCountForTab",
+            "actionItemCoherenceWarnings",
+        ):
+            self.assertIn(token, app_source, f"Missing {token!r} in App.vue")
+
+        for token in (
+            "antiElusionWarning",
+            "reasonMinChars",
+            "deactivate-cm",
+            "select-preset",
+            "update-custom-text",
+            "clear-justification",
+            "jump",
+            'maxlength="1000"',
+            "exclude_when_reduces_risk",
+            "contextCmId",
+            "Action Item aperto",
+        ):
+            self.assertIn(token, box_source, f"Missing {token!r} in CoherenceWarningBox.vue")
+
+    def test_security_architect_hardening_phase1_pr_and_literal_braces(self):
+        """TC-COH-14: Hardening Security Architect — COH-R09A/B su phase1_effective (PR:L+Self-Reg), safe literal braces, preset exclude_when_reduces_risk."""
+        from .engine import evaluate_coherence_warnings, load_coherence_rules
+
+        # 1. PR:L + Self-Registration Pubblica -> phase1 MPR:N -> COH-R09A (PAM) and COH-R09B (MFA non-auth)
+        triage_self_reg = {
+            "gen_account_provisioning": "Self-Registration Pubblica / Account Facilmente Ottenibili"
+        }
+        vec_pr_l = "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"
+
+        res_pam = calculate_real_risk(vec_pr_l, ["CTRL-PAM"], triage_self_reg, triage_family="sqli")
+        self.assertIn("COH-R09A", [w["id"] for w in res_pam["coherence_warnings"]])
+
+        res_mfa_sqli = calculate_real_risk(vec_pr_l, ["CTRL-MFA"], triage_self_reg, triage_family="sqli")
+        self.assertIn("COH-R09B", [w["id"] for w in res_mfa_sqli["coherence_warnings"]])
+
+        res_mfa_auth = calculate_real_risk(vec_pr_l, ["CTRL-MFA"], triage_self_reg, triage_family="auth_session")
+        self.assertNotIn("COH-R09B", [w["id"] for w in res_mfa_auth["coherence_warnings"]])
+
+        # 2. Literal braces in rule templates must never raise KeyError/ValueError
+        synthetic_cfg = {
+            "rules": [
+                {
+                    "id": "COH-TEST-BRACES",
+                    "scope": "tab1_tab3",
+                    "tabs": [1, 3],
+                    "severity": "medium",
+                    "target_tab": 3,
+                    "when": {
+                        "base_metric": {"metric": "AV", "values": ["L"], "source": "base"},
+                        "countermeasure_ids_any": ["CTRL-WAF"],
+                    },
+                    "title": "Test payload {'$ne': null}",
+                    "message": "Payload {'$ne': null} con {cms} e {cm_ids}",
+                    "avit_summary": "Nota con {unknown_token} e {cms}",
+                    "audit_detail": "Audit {cm_ids} {'k': 'v'}",
+                }
+            ]
+        }
+        cm_map = load_countermeasures_map()
+        out = evaluate_coherence_warnings(
+            base_metrics={"AV": "L"},
+            phase1_state={},
+            base_metric_changes=[],
+            resolved_triage=[],
+            resolved_cms=[cm_map["CTRL-WAF"]],
+            coherence_config=synthetic_cfg,
+        )
+        self.assertEqual(len(out), 1)
+        self.assertIn("{'$ne': null}", out[0]["message"])
+        self.assertIn(cm_map["CTRL-WAF"]["name"], out[0]["message"])
+        self.assertIn("{unknown_token}", out[0]["avit_summary"])
+
+        # 3. Presets excluded on reduces_risk_warning
+        cfg = load_coherence_rules()
+        presets_by_id = {p["id"]: p for p in cfg.get("justification_presets", [])}
+        self.assertTrue(presets_by_id["perimeter_only"].get("exclude_when_reduces_risk"))
+        self.assertTrue(presets_by_id["servicenow_baseline_kept"].get("exclude_when_reduces_risk"))
+        self.assertTrue(presets_by_id["open_action_item"].get("is_action_item"))
+
+
