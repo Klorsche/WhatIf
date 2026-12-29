@@ -12,6 +12,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 COUNTERMEASURES_FILE = DATA_DIR / "countermeasures.json"
 TECH_QUESTIONS_FILE = DATA_DIR / "technical_triage_questions.json"
+PRIORITY_MATRIX_FILE = DATA_DIR / "priority_sla_matrix.json"
 SUBMETRICS_FILE = DATA_DIR / "cvss_submetrics.json"
 
 ENVIRONMENTAL_PREFIXES = (
@@ -135,6 +136,7 @@ _CM_CACHE = {"path": None, "mtime_ns": None, "data": {}}
 _TQ_CACHE = {"path": None, "mtime_ns": None, "data": {}}
 _TQ_FAMILIES_CACHE = {"path": None, "mtime_ns": None, "data": frozenset()}
 _SUBMETRICS_CACHE = {"path": None, "mtime_ns": None, "data": {}}
+_PRIORITY_MATRIX_CACHE = {"path": None, "mtime_ns": None, "data": None}
 
 
 def load_countermeasures_map(cm_file=None):
@@ -1712,6 +1714,274 @@ def _build_applied_triage_factors(
     return applied_factors
 
 
+_ALLOWED_PRIORITY_CTX_KEYS = frozenset({
+    "asset_type",
+    "exposure",
+    "exploitable",
+    "acn_notification",
+    "acn_derogation_approved",
+    "exploited_in_the_wild",
+    "chain_present",
+    "override",
+})
+_ALLOWED_OVERRIDE_KEYS = frozenset({"level", "reason"})
+_CONTROL_BIDI_RE = re.compile(r"[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def load_priority_matrix():
+    """Load the 6-level Priority / Risk SLA matrix (Req. 20) from backend/data, cached by mtime_ns."""
+    global _PRIORITY_MATRIX_CACHE
+    path = PRIORITY_MATRIX_FILE
+    mtime_ns = path.stat().st_mtime_ns
+    cached = _PRIORITY_MATRIX_CACHE
+    if cached["path"] == path and cached["mtime_ns"] == mtime_ns and cached["data"] is not None:
+        return cached["data"]
+    with path.open("r", encoding="utf-8") as f:
+        data = json.load(f)
+    _PRIORITY_MATRIX_CACHE = {"path": path, "mtime_ns": mtime_ns, "data": data}
+    return data
+
+
+def _effective_metric(base_metrics, modified_metrics, key):
+    mod = (modified_metrics or {}).get("M" + key)
+    if mod and mod != "X":
+        return mod
+    return base_metrics.get(key)
+
+
+def _resolve_level(matrix, value):
+    if not isinstance(value, str):
+        return None
+    needle = value.strip().lower()
+    for lvl in matrix["levels"]:
+        if needle in (lvl["id"], lvl["label"].lower(), lvl["code"].lower()):
+            return lvl
+    return None
+
+
+def _sanitize_override_reason(raw):
+    if not isinstance(raw, str):
+        return ""
+    cleaned = _CONTROL_BIDI_RE.sub(" ", raw)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def compute_priority(
+    base_metrics,
+    modified_metrics,
+    aggravated_score,
+    priority_context=None,
+    phase1_modified_metrics=None,
+    compensative_ac_h_eligible=True,
+):
+    """Technical 6-level priority (Req. 20). Returns dict or {"error": ...}.
+
+    Deterministic decision tree driven by backend/data/priority_sla_matrix.json.
+    ITW / attack chain are informational only (technical risk, no double counting).
+    """
+    matrix = load_priority_matrix()
+    rules = matrix["rules"]
+    levels = {lvl["id"]: lvl for lvl in matrix["levels"]}
+    ctx = priority_context if priority_context is not None else {}
+    if not isinstance(ctx, dict):
+        return {"error": "priority_context must be an object"}
+
+    unknown_keys = set(ctx.keys()) - _ALLOWED_PRIORITY_CTX_KEYS
+    if unknown_keys:
+        return {"error": f"Unknown priority_context keys: {', '.join(sorted(str(k) for k in unknown_keys))}"}
+
+    asset_ids = {a["id"] for a in rules["asset_types"]}
+    exposure_ids = {e["id"] for e in rules["exposures"]}
+
+    asset_type = ctx.get("asset_type", "corporate")
+    if not isinstance(asset_type, str) or asset_type not in asset_ids:
+        return {"error": "Invalid priority_context.asset_type"}
+
+    for flag in ("exploitable", "acn_notification", "acn_derogation_approved", "exploited_in_the_wild", "chain_present"):
+        if flag in ctx and not isinstance(ctx[flag], bool):
+            return {"error": f"priority_context.{flag} must be a boolean"}
+    exploitable = ctx.get("exploitable", True)
+    acn = ctx.get("acn_notification", False)
+    acn_derogation_approved = ctx.get("acn_derogation_approved", False)
+
+    av = _effective_metric(base_metrics, modified_metrics, "AV")
+    pr = _effective_metric(base_metrics, modified_metrics, "PR")
+    ac = _effective_metric(base_metrics, modified_metrics, "AC")
+    intrinsic_ac = _effective_metric(base_metrics, phase1_modified_metrics, "AC")
+    ui = _effective_metric(base_metrics, modified_metrics, "UI")
+
+    raw_exposure = ctx.get("exposure")
+    exposure_defaulted = raw_exposure in (None, "")
+    if not exposure_defaulted:
+        if not isinstance(raw_exposure, str) or raw_exposure not in exposure_ids:
+            return {"error": "Invalid priority_context.exposure"}
+        if acn and raw_exposure != "public":
+            return {"error": "Notifica ACN (L. 90/2024): l'esposizione deve essere 'public' (ACN segnala solo tematiche su asset esposti)."}
+        exposure = raw_exposure
+    else:
+        exposure = "public" if acn else rules["exposure_default_from_av"].get(av, "public")
+
+    cia = {k: _effective_metric(base_metrics, modified_metrics, k) for k in ("C", "I", "A")}
+    high_pillars = sum(1 for v in cia.values() if v == "H")
+    has_high = high_pillars > 0
+    has_low = "L" in cia.values()
+    auth = rules["authentication_from_pr"].get(pr, "none")
+    crit_min = rules["impact_classes"]["critical_min_score"]
+    crit_min_pillars = rules["impact_classes"].get("critical_min_high_pillars", 2)
+    is_crit_by_pillars = high_pillars >= crit_min_pillars
+    is_crit_by_score = has_high and aggravated_score >= crit_min
+    is_crit_by_public_noauth = has_high and exposure == "public" and auth == "none"
+    if is_crit_by_pillars or is_crit_by_score or is_crit_by_public_noauth:
+        impact_class = "critical"
+    elif has_high:
+        impact_class = "severe"
+    elif has_low:
+        impact_class = "moderate"
+    else:
+        impact_class = "marginal"
+
+    is_compensative_ac_h = (ac == "H" and intrinsic_ac != "H" and compensative_ac_h_eligible)
+
+    rationale = []
+    if not exploitable:
+        level_id = rules["not_exploitable_level"]
+        rationale.append("Issue non exploitabile nel contesto attuale: Low.")
+    elif impact_class == "marginal":
+        level_id = rules["marginal_level"]
+        rationale.append("Impatto tecnico marginale (C/I/A tutti None).")
+    elif impact_class == "moderate":
+        level_id = rules["moderate_level"]
+        rationale.append("Impatto tecnico moderato (solo componenti Low su C/I/A).")
+    elif impact_class == "severe":
+        level_id = rules["severe_level"]
+        rationale.append("Impatto tecnico severo (un componente C/I/A High senza condizioni di criticità immediata).")
+    else:
+        matrix_cfg = rules["critical_impact_matrix"]
+        if is_crit_by_pillars and is_crit_by_public_noauth:
+            rationale.append("Impatto tecnico critico (più pilastri C/I/A High effettivi su asset esposto pubblicamente senza autenticazione).")
+        elif is_crit_by_pillars:
+            rationale.append("Impatto tecnico critico (compromissione su più pilastri C/I/A High effettivi).")
+        elif is_crit_by_score and is_crit_by_public_noauth:
+            rationale.append("Impatto tecnico critico (C/I/A High effettivo con severità critica su asset esposto pubblicamente senza autenticazione).")
+        elif is_crit_by_score:
+            rationale.append("Impatto tecnico critico (C/I/A High effettivo con severità tecnica critica).")
+        else:
+            rationale.append("Impatto tecnico critico (almeno un componente C/I/A High su asset esposto pubblicamente senza autenticazione).")
+
+        not_immediate = []
+        if auth == "strong":
+            not_immediate.append("autenticazione forte (PR:H)")
+        if exposure == "not_exposed":
+            not_immediate.append("asset non esposto")
+        elif exposure == "restricted_internal" and (auth != "none" or av == "A"):
+            not_immediate.append("accesso interno ristretto (VPN/IP Allowlist o autenticazione richiesta)")
+        if av in ("L", "P"):
+            not_immediate.append("accesso locale/fisico (AV:L/P)")
+        if intrinsic_ac == "H":
+            not_immediate.append("complessità intrinseca alta (AC:H)")
+        if ui == "R":
+            not_immediate.append("interazione utente richiesta (UI:R)")
+
+        if not_immediate:
+            level_id = matrix_cfg["not_immediately_exploitable"]
+            rationale.append("Non immediatamente sfruttabile: " + "; ".join(not_immediate) + ".")
+        elif exposure == "public" and auth == "none" and not is_compensative_ac_h and av != "A":
+            level_id = matrix_cfg["public_no_auth"][asset_type]
+            rationale.append("Esposizione pubblica senza autenticazione su "
+                             + ("asset corporate." if asset_type == "corporate" else "prodotto/servizio clienti."))
+        else:
+            level_id = matrix_cfg["mitigated_default"]
+            mit_reasons = []
+            if is_compensative_ac_h:
+                mit_reasons.append("controllo compensativo L7 attivo (floor P3 - Critical)")
+            if av == "A" and exposure in ("wide_internal", "public"):
+                mit_reasons.append("restrizione di rete AV:A su esposizione " + ("ampia interna" if exposure == "wide_internal" else "pubblica"))
+            if not mit_reasons:
+                mit_reasons.append("esposizione non pubblica, ampia superficie interna o autenticazione debole")
+            rationale.append("Fattore mitigante applicato (" + "; ".join(mit_reasons) + ").")
+
+    acn_floor_applied = False
+    acn_derogation_applied = False
+    floor = levels[rules["acn_floor_level"]]
+    if acn:
+        if levels[level_id]["rank"] > floor["rank"]:
+            level_id = floor["id"]
+            acn_floor_applied = True
+            rationale.append("Floor di policy: notifica ACN (L. 90/2024) -> almeno Urgent (15 giorni).")
+        else:
+            rationale.append("Notifica ACN (L. 90/2024) già coperta dal livello calcolato.")
+
+    proposed = levels[level_id]
+    final = proposed
+    override_applied = False
+    sanitized_reason = None
+    override = ctx.get("override")
+    if override not in (None, {}):
+        if not isinstance(override, dict):
+            return {"error": "priority_context.override must be an object"}
+        unknown_ov_keys = set(override.keys()) - _ALLOWED_OVERRIDE_KEYS
+        if unknown_ov_keys:
+            return {"error": f"Unknown priority_context.override keys: {', '.join(sorted(str(k) for k in unknown_ov_keys))}"}
+        ov_level = _resolve_level(matrix, override.get("level"))
+        if ov_level is None:
+            return {"error": "Invalid priority_context.override.level"}
+        reason = _sanitize_override_reason(override.get("reason"))
+        if len(reason) < rules["override_reason_min_chars"]:
+            return {"error": f"Override 2LoD: motivazione obbligatoria (min. {rules['override_reason_min_chars']} caratteri)"}
+        if len(reason) > 1000:
+            return {"error": "Override 2LoD: motivazione troppo lunga (max 1000 caratteri)"}
+        if acn and ov_level["rank"] > floor["rank"]:
+            if not acn_derogation_approved:
+                return {
+                    "error": (
+                        "Notifica ACN (L. 90/2024): impossibile scendere sotto P2 - Urgent (15 giorni) "
+                        "senza approvazione esplicita della deroga formale ACN."
+                    )
+                }
+            acn_derogation_applied = True
+            rationale.append("[DEROGA FLOOR NORMATIVO ACN L. 90/2024] Downgrade sotto P2 - Urgent autorizzato con deroga formale.")
+        if ov_level["id"] != proposed["id"]:
+            final = ov_level
+            override_applied = True
+            sanitized_reason = reason
+
+    def _pack(lvl):
+        return {
+            "id": lvl["id"],
+            "code": lvl["code"],
+            "label": lvl["label"],
+            "display": f"{lvl['code']} - {lvl['label']}",
+            "sla_days": lvl["sla_days"],
+            "sla_hours": lvl["sla_hours"],
+            "sla_text": lvl["sla_text"],
+        }
+
+    return {
+        "proposed": _pack(proposed),
+        "final": _pack(final),
+        "override_applied": override_applied,
+        "override_reason": sanitized_reason,
+        "guidance": final["guidance"],
+        "rationale": rationale,
+        "factors": {
+            "asset_type": asset_type,
+            "exposure": exposure,
+            "exposure_defaulted_from_av": exposure_defaulted,
+            "authentication": auth,
+            "impact_class": impact_class,
+            "effective_cia": cia,
+            "exploitable": exploitable,
+            "acn_notification": acn,
+            "acn_floor_applied": acn_floor_applied,
+            "acn_derogation_applied": acn_derogation_applied,
+        },
+        "informational": {
+            "exploited_in_the_wild": ctx.get("exploited_in_the_wild"),
+            "chain_present": ctx.get("chain_present"),
+        },
+    }
+
+
 def calculate_real_risk(
     original_vector_str,
     active_countermeasures,
@@ -1720,6 +1990,7 @@ def calculate_real_risk(
     catalog_vector_str=None,
     triage_questions_map=None,
     triage_family=None,
+    priority_context=None,
 ):
     if not is_valid_cvss3_vector(original_vector_str):
         return {"error": f"Invalid CVSS Vector: {original_vector_str}"}
@@ -1926,64 +2197,36 @@ def calculate_real_risk(
         cm_map=cm_map,
     )
 
-    if aggravated_score == 0.0:
-        action_priority = "P4 - Informational / None"
+    effective_pr = _effective_metric(base_metrics, final_modified_metrics, "PR")
+    triage_contributed_ac_h = any(
+        opt_meta.get("posture") == "Mitigante"
+        and ((opt_meta.get("triage_cvss_impact") or {}).get("modified_metrics") or {}).get("MAC") == "H"
+        for _, opt_meta in resolved_triage
+    )
+    cm_contributed_eligible_ac_h = any(
+        cm.get("type") != "Detective"
+        and ((cm.get("cvss_impact") or {}).get("modified_metrics") or {}).get("MAC") == "H"
+        and not ((cm.get("cvss_impact") or {}).get("priority_requires_authenticated_base") and effective_pr == "N")
+        for cm in resolved_cms
+    )
+    compensative_ac_h_eligible = triage_contributed_ac_h or cm_contributed_eligible_ac_h
+
+    priority_result = compute_priority(
+        base_metrics,
+        final_modified_metrics,
+        aggravated_score,
+        priority_context,
+        phase1_modified_metrics=aggravated_metrics,
+        compensative_ac_h_eligible=compensative_ac_h_eligible,
+    )
+    if "error" in priority_result:
+        return priority_result
+    action_priority = priority_result["final"]["display"]
+    action_guidance = priority_result["guidance"]
+    if aggravated_score == 0.0 and priority_result["final"]["id"] == "low":
         action_guidance = (
             "Finding informativo con CVSS Base 0.0: nessuna remediation urgente richiesta; "
             "valutare eventuali miglioramenti di hardening a backlog."
-        )
-    elif real_risk_score >= 9.0:
-        action_priority = "P1 - Critical Priority"
-        if has_preventive_reduction:
-            action_guidance = (
-                "Severità critica non sufficientemente mitigata dalle difese attive: "
-                "richiede rilascio hotfix o blocco perimetrale prioritario."
-            )
-        else:
-            action_guidance = (
-                "Severità critica senza riduzione preventiva: "
-                "richiede rilascio hotfix immediato o intervento di contenimento perimetrale prioritario."
-            )
-    elif real_risk_score >= 7.0:
-        action_priority = "P2 - High Priority"
-        if has_preventive_reduction:
-            action_guidance = (
-                "Severità elevata nonostante la parziale riduzione delle contromisure attive: "
-                "pianificare la remediation strutturale nel ciclo di sprint corrente."
-            )
-        else:
-            action_guidance = (
-                "Severità elevata non mitigata: "
-                "pianificare la remediation strutturale nel ciclo di sprint corrente."
-            )
-    elif real_risk_score >= 4.0:
-        action_priority = "P3 - Medium Priority"
-        if has_preventive_reduction:
-            action_guidance = (
-                "Rischio moderato / ben controllato dalle contromisure attive: "
-                "gestione ordinaria a backlog."
-            )
-        else:
-            action_guidance = (
-                "Rischio moderato senza riduzione preventiva applicata: "
-                "pianificare la remediation ordinaria a backlog."
-            )
-    elif real_risk_score > 0.0:
-        if has_preventive_reduction:
-            action_priority = "P4 - Low / Mitigated"
-            action_guidance = (
-                "Rischio residuale minimo: contromisure compensative efficaci, monitoraggio standard."
-            )
-        else:
-            action_priority = "P4 - Low Priority"
-            action_guidance = (
-                "Rischio intrinsecamente basso: nessuna urgenza immediata, "
-                "valutare remediation ordinaria a backlog."
-            )
-    else:
-        action_priority = "P4 - Fully Contained"
-        action_guidance = (
-            "Rischio neutralizzato a zero dalle contromisure attive. Nessuna azione immediata richiesta."
         )
 
     profile_delta = _round_delta(original_score - catalog_score)
@@ -2015,5 +2258,17 @@ def calculate_real_risk(
         "applied_triage_factors": applied_triage_factors,
         "action_priority": action_priority,
         "action_guidance": action_guidance,
+        "priority_proposed": priority_result["proposed"],
+        "priority_final": priority_result["final"],
+        "risk_sla": {
+            "days": priority_result["final"]["sla_days"],
+            "hours": priority_result["final"]["sla_hours"],
+            "text": priority_result["final"]["sla_text"],
+        },
+        "priority_override_applied": priority_result["override_applied"],
+        "priority_override_reason": priority_result["override_reason"],
+        "priority_rationale": priority_result["rationale"],
+        "priority_factors": priority_result["factors"],
+        "priority_informational": priority_result["informational"],
         "technical_answers": technical_answers,
     }

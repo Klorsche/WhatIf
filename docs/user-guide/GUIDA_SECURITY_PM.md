@@ -20,7 +20,7 @@ Nei tavoli di triage capita spesso che:
 
 ### La Barra in Alto (sempre visibile)
 Appena selezioni una vulnerabilità, nella barra superiore vedi in tempo reale una vista **Priority-First** pensata per non confondere la priorità operativa con il punteggio Base di ServiceNow:
-- **`Priorità Risultante`** (`P1`–`P4`) con stato sintetico del contesto:
+- **`Priorità Risultante`** (`P1`–`P6` con **Risk SLA**, es. `P1 - Emergency · 7 gg`, `P3 - Critical · 30 gg`) e stato sintetico del contesto:
   - **`Mitigata dal contesto`** (verde)
   - **`Aggravata dal contesto`** (rosso)
   - **`Allineata al Base CVSS`** (grigio)
@@ -70,6 +70,7 @@ Per ogni **`Punto di Confronto`**:
   - Verde **`Mitigante`**: riduce l'esposizione o l'impatto pratico (può auto-attivare una contromisura in **`3. Contromisure Pertinenti`** o mitigare subito lo score).
   - Grigio **`Neutro`**: situazione intermedia o standard (nessuna variazione numerica).
   - Rosso **`Aggravante`**: conferma una condizione che facilita o peggiora l'attacco (alza subito il punteggio in tempo reale con Delta positivo **`+`**).
+- **Self-Registration Pubblica**: nella domanda ***Provisioning degli Account Autenticati*** puoi segnalare se gli account sono liberamente registrabili su Internet; in quel caso il tool li tratta come **assenza di autenticazione** ai fini della Priority Req. 20.
 - **Badge e frasi in linguaggio parlante sulle opzioni**: sotto la descrizione di alcune risposte trovi indicazioni chiare senza sigle tecniche criptiche:
   - **Frase parlante dell'effetto** (verde per `Mitigante`, rosso per `Aggravante`, grigio per `Neutro`): spiega subito il verso (*Mitiga* / *Aggrava il contesto*) e su quali voci del Base Score incide quella risposta.
   - Chip verde **`Attiva: ...`**: indica quale contromisura di **`3. Contromisure Pertinenti`** verrà accesa automaticamente scegliendo quella risposta (es. `Attiva: Web Application Firewall (WAF)`). Se un controllo non è compatibile con la vulnerabilità selezionata, compare una breve nota che spiega perché non viene auto-attivato.
@@ -87,18 +88,21 @@ Qui vedi inizialmente **solo le contromisure pertinenti** alla vulnerabilità se
 
 | Tipo | Colore badge | Cosa fa nella realtà | Effetto sul punteggio CVSS |
 |---|---|---|---|
-| **`Preventive`** *(14 nel catalogo)* | Verde | Blocca o rende molto più difficile l'attacco **prima** che vada a segno (es. WAF, MFA, Cifratura, Segmentazione, CSP, Prepared Statements, Hardening, Anti-DDoS, API Gateway, PAM, Rate Limiting, Firma Digitale/JWT, RASP). | **Abbassa il punteggio in modo prudente e conservativo**, senza mai peggiorarlo né azzerarlo artificialmente. |
+| **`Preventive`** *(15 nel catalogo)* | Verde | Blocca o rende molto più difficile l'attacco **prima** che vada a segno (es. WAF, MFA, IP Allowlist, Cifratura, Segmentazione, CSP, Prepared Statements, Hardening, Anti-DDoS, API Gateway, PAM, Rate Limiting, Firma Digitale/JWT, RASP). | **Abbassa il punteggio in modo prudente e conservativo**, senza mai peggiorarlo né azzerarlo artificialmente. |
 | **`Detective`** *(2 nel catalogo)* | Viola | Non impedisce l'attacco, ma **lo scopre e lo segnala in fretta** riducendo i tempi di reazione (**MTTD**): `Centralized Logging & SIEM Integration` ed `Endpoint Detection and Response (EDR/XDR)`. | **Nessuna modifica numerica (`0.0`)** per non falsare la gravità intrinseca del problema. Viene comunque tracciata nel verbale come difesa di monitoraggio. |
 
 #### Come riconoscere l'origine di una contromisura e gli spunti da `1. Profilazione & CVSS`
 Quando scorri o attivi una contromisura in **`3. Contromisure Pertinenti`**, in alto puoi vedere il box compatto **`Spunti da 1. Profilazione & CVSS`** (solo informativo, mai bloccante: gli switch restano sempre modificabili a mano). Sulle singole schede compaiono badge colorati che ti aiutano a capire subito origine e contesto:
 - **Badge blu/indaco `Attivata da 2. Domande Triage Ingegneria`**: indica un controllo acceso automaticamente perché hai scelto una risposta **`Mitigante`** in **`2. Domande Triage Ingegneria`**. Resti comunque libero di **spegnerlo a mano** con lo switch se in riunione emerge che nella pratica quel controllo non è attivo su quel sistema.
-- **Badge ambra `Aggiunta manualmente`**: compare quando attivi un controllo **fuori profilo** (cioè scelto dal catalogo completo dopo aver cliccato **`Mostra tutte (16)`**, ma non suggerito automaticamente per quella vulnerabilità). Sotto il titolo vedrai anche il promemoria *"Controllo fuori profilo — verificare applicabilità reale"*.
+- **Badge ambra `Aggiunta manualmente`**: compare quando attivi un controllo **fuori profilo** (cioè scelto dal catalogo completo dopo aver cliccato **`Mostra tutte (17)`**, ma non suggerito automaticamente per quella vulnerabilità). Sotto il titolo vedrai anche il promemoria *"Controllo fuori profilo — verificare applicabilità reale"*.
 - **Badge azzurro `Verifica consigliata da 1. Profilazione & CVSS`**: ti suggerisce che, data la label Fastweb scelta in **`1. Profilazione & CVSS`**, conviene chiedere conferma a Ingegneria se questa difesa è realmente presente.
 - **Badge ambra `Mitigazione o aggravante già considerata in 1. Profilazione & CVSS`**: segnala che il fattore coperto da quel controllo è già incluso nella label Fastweb scelta nel punteggio Base, così valuti con trasparenza se attivarlo davvero come protezione aggiuntiva o lasciarlo spento.
 
-#### Se manca una contromisura tra quelle suggerite: **`Mostra tutte (16)`**
-- In alto a destra clicca **`Mostra tutte (16)`** (diventa **`Catalogo completo (16)`**) per vedere tutte le contromisure aziendali disponibili.
+#### Quando usare `IP Allowlist (Restrizione Accesso per IP Sorgente)`
+Attivala **solo** se il filtro opera a livello di rete (Firewall, Load Balancer, Security Group, IP-set WAF) sull'IP sorgente reale (mai header HTTP falsificabili) e su range ristretti. Se la allowlist copre un'ampia superficie interna (es. NAT egress di tutti i dipendenti), segnalalo nel Tab `4. Sintesi & Verbale` (*Ampia superficie interna* → `P3 - Critical`, 30 gg).
+
+#### Se manca una contromisura tra quelle suggerite: **`Mostra tutte (17)`**
+- In alto a destra clicca **`Mostra tutte (17)`** (diventa **`Catalogo completo (17)`**) per vedere tutte le contromisure aziendali disponibili.
 - Attiva lo switch della difesa confermata dal team.
 - Accanto al controllo comparirà il badge ambra **`Aggiunta manualmente`** con l'avviso *"Controllo fuori profilo — verificare applicabilità reale"*, così resterà trasparente in riunione e nel verbale che è stata scelta oltre al suggerimento automatico.
 - Puoi sempre filtrare tra **`Tutte`**, **`Preventive`** e **`Detective`**.
@@ -114,7 +118,7 @@ Quando scorri o attivi una contromisura in **`3. Contromisure Pertinenti`**, in 
 È la schermata conclusiva da proiettare o leggere prima di chiudere la riunione, organizzata in logica **Priority-First**:
 
 - **Riquadro principale in alto (Priority-First)**:
-  - **`Priorità Risultante`** (`P1`–`P4`) in grande evidenza con stato sintetico del contesto (*Mitigata dal contesto*, *Aggravata dal contesto* o *Allineata al Base CVSS*).
+  - **`Priorità Risultante`** (`P1`–`P6` con **Risk SLA**) in grande evidenza con stato sintetico del contesto (*Mitigata dal contesto*, *Aggravata dal contesto* o *Allineata al Base CVSS*).
   - **`Base CVSS Fastweb (riferimento ServiceNow)`** ben distinto (mostra **`Confermato invariato`** oppure **`Ricalibrato da catalogo ...`** se hai modificato metriche in **`1. Profilazione & CVSS`**).
   - **`Guida Operativa Ingegneria`**: indicazione concreta coerente con la priorità e le mitigazioni attive (incluso il caso **`0.0`**, trattato come finding informativo **`P4 - Informational / None`** senza urgenze fittizie).
   - Anteprima **`Note Giustificative per AVIT (ServiceNow)`** e pulsante primario **`Copia Note AVIT`**: copia un testo semplice pronto da incollare direttamente nel campo Note dell'AVIT su ServiceNow, **senza** punteggi di audit né vettori interni che potrebbero confondere i campi Base Score.
@@ -133,14 +137,27 @@ Quando scorri o attivi una contromisura in **`3. Contromisure Pertinenti`**, in 
 | **`Copia Note AVIT`** *(primario)* | Barra dei Tab e in alto in **`4. Sintesi & Verbale`** | Testo semplice pulito con priorità risultante, guida operativa, **`Base CVSS Fastweb (riferimento ServiceNow)`**, tutte e 8 le label Fastweb, riscontri di **`2. Domande Triage Ingegneria`** e contromisure di **`3. Contromisure Pertinenti`**. **Nessun** punteggio *Contextualized*, delta o sigla tecnica di audit. | Quando devi incollare la giustificazione direttamente nel campo **Note dell'AVIT su ServiceNow** senza rischiare di confondere il Base Score ufficiale. |
 | **`Copia Verbale Tecnico completo`** *(secondario)* | Dentro il pannello espandibile **`Dettaglio Tecnico & Audit CVSS`** in **`4. Sintesi & Verbale`** | Verbale completo in Markdown con priorità, profilazione Fastweb, riscontri, contromisure **e** la sezione finale di audit con vettori tecnici, **`Indice Contestuale (Audit)`**, delta scomposti e dettagli raw. | Quando vuoi archiviare l'evidenza tecnica completa su **Jira**, **Confluence** o per revisioni **Audit / 2LoD**. |
 
-#### Come leggere le Priorità attuali (`P1`–`P4`)
-- **`P1 - Critical Priority`** (score `9.0 – 10.0`): intervento immediato / hotfix o contenimento perimetrale prioritario.
-- **`P2 - High Priority`** (score `7.0 – 8.9`): remediation strutturale nel ciclo di sprint corrente.
-- **`P3 - Medium Priority`** (score `4.0 – 6.9`): gestione / remediation ordinaria a backlog.
-- **`P4`** (score `0.0 – 3.9`):
-  - **`P4 - Low / Mitigated`** o **`P4 - Low Priority`**: rischio basso o ben contenuto dalle difese attive.
-  - **`P4 - Fully Contained`**: rischio portato a zero dalle contromisure attive.
-  - **`P4 - Informational / None`** (se il Base CVSS è già `0.0`): nessuna remediation urgente; valutare hardening a backlog.
+#### Come leggere le Priorità a 6 livelli e il Risk SLA (`P1`–`P6`, Req. 20)
+La priority è **tecnica** (non include rischio business, ITW o attack chain: restano solo note informative). Si calcola dall'**impatto tecnico effettivo** su C/I/A (dopo aggravanti e contromisure) e da esposizione e autenticazione.
+
+| Priority | Risk SLA | Quando |
+|---|---|---|
+| **`P1 - Emergency`** | 7 giorni | Impatto critico, asset **Corporate** pubblico, **senza autenticazione**. Impatto critico = almeno 2 pilastri C/I/A `High`, oppure 1 `High` con severità critica, oppure anche un solo `C:H`/`I:H`/`A:H` su asset pubblico senza auth. Una contromisura fa scendere sotto Critico solo se porta C/I/A sotto `High`. |
+| **`P2 - Urgent`** | 15 giorni | Come Emergency ma su **Prodotto/Servizio Clienti**; oppure floor per **notifica ACN (Legge n. 90/2024)**. |
+| **`P3 - Critical`** | 30 giorni | Impatto critico con un fattore mitigante: non pubblico, *Ampia superficie interna* (VPN/allowlist estesa a molti utenti o NAT egress dipendenti), auth debole (`PR:L`), oppure controlli compensativi L7 (WAF, API Gateway, Reverse Proxy) su vulnerabilità critica (mai `P4 - High`). |
+| **`P4 - High`** | 3 mesi (90 gg) | Impatto severo (`High` sotto soglia critica), oppure critico ma non immediatamente sfruttabile: autenticazione forte (`PR:H`), complessità intrinseca alta (`AC:H`), interazione utente richiesta (`UI:R`), asset non esposto, accesso locale/fisico (`AV:L`/`P`), oppure accesso interno ristretto (VPN o IP Allowlist limitata a bastion/subnet dedicate). |
+| **`P5 - Medium`** | 6 mesi (180 gg) | Impatto moderato (solo componenti `Low`). |
+| **`P6 - Low`** | 12 mesi (365 gg) | Impatto marginale (tutti `None`) oppure software vulnerabile **non exploitabile** (salvo notifica ACN). |
+
+Regole operative chiave in **`4. Sintesi & Verbale`**:
+- **Asset ibrido**: in caso di dubbio tra **Corporate** e **Prodotto/Servizio Clienti**, scegli sempre **Corporate** (criterio conservativo).
+- **Controlli compensativi L7 e MFA**: WAF, API Gateway e Reverse Proxy su una vulnerabilità critica mitigano al massimo fino a **`P3 - Critical` (30 gg)**, mai `P4 - High`; l'MFA non mitiga endpoint senza autenticazione.
+- **Asset dietro VPN o IP Allowlist**: se l'accesso è ristretto a bastion/subnet dedicate → **`P4 - High` (90 gg)**; se copre un'ampia superficie interna (es. NAT egress di tutti i dipendenti) seleziona ***Ampia superficie interna*** → **`P3 - Critical` (30 gg)**.
+- **Notifica ACN (Legge n. 90/2024)**: impone il floor **`P2 - Urgent` (15 gg; `P1 - Emergency` vince se applicabile)** e blocca l'esposizione su *Pubblica* con l'avviso *"ACN segnala solo tematiche su asset esposti"*. Un eventuale downgrade sotto `P2 - Urgent` richiede la spunta **Deroga formale ACN approvata** (tracciata nel Verbale).
+- **Exploitabile e note informative**: deselezionando *Sfruttabile nel contesto attuale* la Priority diventa **`P6 - Low`** (salvo notifica ACN). **ITW** e **Attack Chain** sono spuntabili solo come contesto nel Verbale e non alterano la Priority tecnica (niente double counting).
+- **Override 2LoD**: puoi impostare qualsiasi livello con motivazione obbligatoria (min. 20 caratteri), tracciata sia nel Verbale sia nelle Note AVIT.
+
+In **`4. Sintesi & Verbale`** imposti **Tipo asset**, **Esposizione** (default derivata da `AV`), ***Ampia superficie interna***, **Exploitabile**, **Notifica ACN**, eventuali note **ITW / Attack Chain** e, per la 2LoD, l'**Override** con motivazione obbligatoria. Il Verbale e le Note AVIT riportano Priority Proposta, Finale 2LoD, Risk SLA e fattori applicati.
 
 ---
 
@@ -169,7 +186,7 @@ Quando scorri o attivi una contromisura in **`3. Contromisure Pertinenti`**, in 
 2. **Tab `2. Domande Triage Ingegneria`**: consulta i punti di confronto proposti per chiarire il perimetro e la sensibilità dei dati realmente contenuti.
 3. **Tab `3. Contromisure Pertinenti`**:
    - Verifica se sono attive **`Cifratura at Rest`** (`Preventive`) e **`Network Segmentation & Microsegmentation`** (`Preventive`).
-   - Se serve indicare una difesa aggiuntiva confermata ma non suggerita automaticamente, usa **`Mostra tutte (16)`** e attivala (comparirà il badge **`Aggiunta manualmente`**).
+   - Se serve indicare una difesa aggiuntiva confermata ma non suggerita automaticamente, usa **`Mostra tutte (17)`** e attivala (comparirà il badge **`Aggiunta manualmente`**).
 4. **Tab `4. Sintesi & Verbale`**: verifica la **`Priorità Risultante`** accanto al **`Base CVSS Fastweb (riferimento ServiceNow)`** e usa **`Copia Note AVIT`** per ServiceNow (o **`Copia Verbale Tecnico completo`** dal pannello **`Dettaglio Tecnico & Audit CVSS`** per condividere l'evidenza completa su Jira/Confluence).
 
 ---
@@ -192,7 +209,6 @@ Quando scorri o attivi una contromisura in **`3. Contromisure Pertinenti`**, in 
 ## 5. Evoluzioni future in roadmap *(non ancora attive)*
 
 Nel backlog del progetto sono previste alcune evoluzioni che verranno documentate in questa guida man mano che saranno rilasciate e validate sul campo:
-- Nuova **Priority a 6 livelli e Risk SLA Matrix** (allineata a *Req. 20* e notifiche ACN L. 90/2024).
 - **Selettore dello scenario operativo** (segnalazione esterna vs Penetration Test strutturato).
 - **Import multi-issue da Excel ServiceNow** e schede di contesto *System Mapping* / *Data Mapping*.
 - Espansione delle famiglie di domande nel Tab 2.

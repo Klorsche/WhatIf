@@ -254,6 +254,7 @@
         "modified_metrics": {
           "MAC": "H"
         },
+        "priority_requires_authenticated_base": true,
         "cvss_score_effect": "Mitiga il contesto su Attack Complexity (AC)",
         "justification": "Rende inutile il solo possesso di password rubate o generate via brute force. L'attaccante deve condurre attacchi AiTM (Adversary in the Middle) sofisticati o session hijacking in real-time, innalzando Attack Complexity (AC)."
       },
@@ -789,6 +790,70 @@
         "attack_surface_reduction": "Protezione totale contro iniezioni logiche sul motore database"
       },
       "control_differentiation_note": "Preventive: Il motore del database compila la sintassi della query prima di inserire i parametri utente, rendendo impossibile l'interpretazione di codice SQL arbitrario."
+    },
+    {
+      "id": "CTRL-IP-ALLOWLIST",
+      "name": "IP Allowlist (Restrizione Accesso per IP Sorgente)",
+      "category": "Sicurezza Perimetrale & Rete",
+      "type": "Preventive",
+      "description": "Limita la raggiungibilità di rete del servizio esclusivamente a un elenco ristretto e controllato di indirizzi IP sorgente autorizzati, bloccando a livello perimetrale qualsiasi connessione proveniente da Internet arbitrario.",
+      "technical_specification": "Regole di filtraggio L3/L4 configurate su Firewall perimetrale, Load Balancer, Cloud Security Group o IP-set di WAF/API Gateway in logica Default-Deny sull'indirizzo IP sorgente reale della connessione TCP/IP (escludendo header HTTP falsificabili come X-Forwarded-For non fidati). Ammette esclusivamente indirizzi IP statici e dedicati appartenenti a perimetri controllati (egress aziendale, bastion host, management network o peering B2B contrattualizzati).",
+      "cwe_affinity": [
+        "Improper Access Control",
+        "Exposure",
+        "Misconfiguration",
+        "CWE-284",
+        "CWE-285",
+        "CWE-668",
+        "CWE-200",
+        "CWE-923"
+      ],
+      "match_keywords": [
+        "ip allowlist",
+        "ip whitelist",
+        "source ip",
+        "administration console",
+        "admin panel",
+        "management interface",
+        "management console",
+        "overly exposed service",
+        "overly exposed api",
+        "api endpoint",
+        "publicly accessible",
+        "public access",
+        "public visibility",
+        "security group",
+        "unrestricted inbound",
+        "no web service authentication",
+        "service enumeration",
+        "smb",
+        "snmp",
+        "tns listener",
+        "mail relay",
+        "s3 bucket",
+        "storage account",
+        "object storage",
+        "swagger",
+        "openapi",
+        "graphql"
+      ],
+      "exclude_keywords": [
+        "outbound security group",
+        "egress"
+      ],
+      "cvss_impact": {
+        "modified_metrics": {
+          "MAV": "A"
+        },
+        "cvss_score_effect": "Mitiga il contesto su Attack Vector (AV)",
+        "justification": "La restrizione di accesso tramite IP Allowlist a livello L3/L4 rimuove la raggiungibilità arbitraria da Internet e confina l'esposizione del servizio a un perimetro ristretto e controllato di indirizzi IP sorgente fidati, mitigando Attack Vector (AV)."
+      },
+      "operational_metrics": {
+        "prevention_capability": "Blocco perimetrale L3/L4 delle connessioni provenienti da indirizzi IP non autorizzati",
+        "residual_risk_handling": "Verificare periodicamente l'ampiezza delle subnet autorizzate (evitando range eccessivamente estesi o condivisi) e confermare che il filtro operi sull'IP sorgente TCP/IP reale e non su header HTTP falsificabili",
+        "attack_surface_reduction": "Riduzione selettiva della superficie esposta ai soli endpoint di rete autorizzati"
+      },
+      "control_differentiation_note": "Preventive: Scarta a livello perimetrale (Firewall, Load Balancer, Security Group o IP-set WAF) i pacchetti provenienti da indirizzi IP non esplicitamente autorizzati prima che raggiungano l'applicazione; si differenzia dalla VPN (profilata come AV:A nella profilazione iniziale) perché filtra solo l'IP sorgente senza tunnel cifrato autenticato con MFA."
     }
   ]
 }

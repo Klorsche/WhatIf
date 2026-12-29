@@ -4,13 +4,39 @@
 
 ---
 
+## `IDEA-13` + `CTRL-IP-ALLOWLIST` — Priority a 6 Livelli & Risk SLA (Req. 20) e IP Allowlist *(Validata)*
+
+### Cosa è stato migliorato (in parole semplici)
+- **Nuova Priority a 6 livelli con Risk SLA (Req. 20 — Rischio Tecnico)**: al posto della vecchia scala `P1`–`P4` ora vedi subito sia nella **barra superiore fissa** (con SLA) sia nel Tab **`4. Sintesi & Verbale`**, nelle **Note AVIT** e nel **Verbale completo** una priorità a 6 livelli:
+  - **`P1 - Emergency` (7 giorni)** · **`P2 - Urgent` (15 giorni)** · **`P3 - Critical` (30 giorni)** · **`P4 - High` (3 mesi / 90 gg)** · **`P5 - Medium` (6 mesi / 180 gg)** · **`P6 - Low` (12 mesi / 365 gg)**.
+- **Regole chiare e difendibili**:
+  - **Impatto Critico**: compromissione su almeno 2 pilastri C/I/A `High`, oppure 1 `High` con severità critica, oppure anche un singolo `C:H`/`I:H`/`A:H` su asset pubblico senza autenticazione. Una contromisura fa scendere sotto Critico solo se porta C/I/A sotto `High`.
+  - **Controlli compensativi L7 (WAF, API Gateway, Reverse Proxy)**: su una vulnerabilità critica mitigano al massimo fino a **`P3 - Critical` (30 gg)**, mai `P4 - High`; l'MFA non mitiga endpoint senza autenticazione.
+  - **Non immediatamente sfruttabile (`P4 - High`, 90 gg)**: autenticazione forte, complessità intrinseca alta, interazione utente richiesta, asset non esposto, accesso locale/fisico, oppure accesso interno ristretto (VPN o IP Allowlist ristretta).
+  - **Asset dietro VPN o IP Allowlist**: se l'accesso è ristretto a bastion/subnet dedicate → **`P4 - High` (90 gg)**; se l'allowlist o la VPN coprono un'ampia superficie interna (es. NAT egress di tutti i dipendenti) seleziona ***Ampia superficie interna*** → **`P3 - Critical` (30 gg)**.
+  - **Asset ibrido**: in caso di dubbio tra **Corporate** e **Prodotto/Servizio Clienti**, scegli sempre **Corporate** (criterio conservativo).
+  - **Self-Registration Pubblica**: nuova domanda in **`2. Domande Triage Ingegneria`** (*Provisioning degli Account Autenticati*), che tratta gli account liberamente registrabili su Internet come assenza di autenticazione.
+  - **Notifica ACN (Legge n. 90/2024)**: impone il floor **`P2 - Urgent` (15 gg)** (`P1 - Emergency` vince se applicabile), blocca l'esposizione su *Pubblica* con l'avviso *"ACN segnala solo tematiche su asset esposti"*; un eventuale downgrade sotto `P2 - Urgent` richiede la spunta **Deroga formale ACN approvata** (tracciata nel Verbale).
+  - **Software vulnerabile non exploitabile**: deselezionando *Sfruttabile nel contesto attuale* la Priority diventa **`P6 - Low`** (salvo notifica ACN).
+  - **Note informative ITW e Attack Chain**: spuntabili solo come contesto nel Verbale, non alterano la Priority tecnica (niente double counting).
+  - **Override 2LoD**: consente di forzare qualsiasi livello con motivazione obbligatoria (min. 20 caratteri), tracciata nel Verbale e nelle Note AVIT.
+- **Nuova contromisura `IP Allowlist (Restrizione Accesso per IP Sorgente)`**: il catalogo nel Tab **`3. Contromisure Pertinenti`** passa da **16** a **17** controlli. Attivala **solo** se il filtro opera a livello di rete (Firewall, Load Balancer, Security Group, IP-set WAF) sull'IP sorgente reale (mai header HTTP falsificabili) e su range ristretti.
+
+### Come provarlo subito
+1. Apri una vulnerabilità critica in **`1. Profilazione & CVSS`** e guarda nella barra superiore fissa la **Priority a 6 livelli con SLA** (es. `P1 - Emergency · 7 gg`).
+2. Nel Tab **`2. Domande Triage Ingegneria`** cerca la domanda ***Provisioning degli Account Autenticati*** per verificare il comportamento in caso di self-registration pubblica.
+3. Nel Tab **`3. Contromisure Pertinenti`** clicca **`Mostra tutte (17)`** e individua **`IP Allowlist (Restrizione Accesso per IP Sorgente)`**.
+4. Nel Tab **`4. Sintesi & Verbale`** prova a spuntare **Notifica ACN** (vedrai l'esposizione bloccata su *Pubblica* e il floor `P2 - Urgent`) oppure prova **`Override 2LoD`** inserendo una motivazione di almeno 20 caratteri.
+
+---
+
 ## Baseline & Fondamenta (Già attive)
 
 Le fondamenta del tool garantiscono valutazioni trasparenti, difendibili e pronte per essere condivise con Ingegneria e Pentester:
 
 - **Motore di calcolo affidabile e conservativo**: le contromisure **`Preventive`** riducono il punteggio in modo coerente con lo standard CVSS, senza **mai aumentare** il rischio e senza azzerarlo artificialmente.
 - **Netta distinzione `Preventive` vs `Detective`**: i controlli di monitoraggio (`SIEM`, `EDR`) vengono tracciati per il loro contributo sulla rapidità di scoperta (**MTTD**) senza alterare il punteggio CVSS numerico.
-- **Filtro pulito delle contromisure (niente rumore)**: nel **Tab `3. Contromisure Pertinenti`** vedi solo le difese davvero pertinenti alla vulnerabilità selezionata. Se vuoi aggiungerne un'altra confermata dal team, puoi aprire **`Mostra tutte (16)`** e l'eventuale selezione extra viene segnalata con il badge **`Aggiunta manualmente`**.
+- **Filtro pulito delle contromisure (niente rumore)**: nel **Tab `3. Contromisure Pertinenti`** vedi solo le difese davvero pertinenti alla vulnerabilità selezionata. Se vuoi aggiungerne un'altra confermata dal team, puoi aprire **`Mostra tutte (17)`** e l'eventuale selezione extra viene segnalata con il badge **`Aggiunta manualmente`**.
 - **Testi puliti e leggibili**: titoli, descrizioni e risposte sono privi di tag HTML o codici sporchi, così puoi proiettare lo schermo direttamente in riunione.
 - **Guida operativa onesta anche a punteggio `0.0`**: i finding informativi con CVSS Base `0.0` vengono etichettati come **`P4 - Informational / None`** con un'indicazione chiara (*nessuna remediation urgente; valutare miglioramenti di hardening a backlog*).
 - **Verbale leggibile e pronto per Jira / Confluence**: il pulsante **`Copia Verbale`** (in alto) e **`Copia Verbale per Ingegneria`** (nel Tab 4) generano un riassunto completo e formattato con nomi completi dei controlli, risposte del tavolo, vettori e priorità.
@@ -127,7 +153,6 @@ Durante i tavoli di condivisione e il successivo aggiornamento di ServiceNow, mo
 ## Prossimi passi in roadmap *(non ancora attivi)*
 
 Tra le idee già censite nel backlog (non ancora rilasciate in questa versione) ci sono:
-- Passaggio dalla scala **`P1`–`P4`** alla **Priority a 6 livelli con Risk SLA Matrix** (*Req. 20* / notifiche ACN L. 90/2024).
 - **Selettore di scenario** (segnalazione esterna vs Penetration Test strutturato).
 - **Import Excel multi-issue da ServiceNow** con schede *System Mapping* e *Data Mapping*.
 - Nuove famiglie di domande nel Tab 2.

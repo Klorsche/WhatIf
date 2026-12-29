@@ -46,6 +46,9 @@
   - **Backend Django (`docker run --rm -v "${PWD}:/repo:ro" -w /repo/backend whatif-backend python manage.py test api -v 2`)**: **44/44 PASS (`0 FAIL`, `0 SKIP`) in `3.787s`** — inclusi i nuovi `TC-DATA-10`, `TC-ENG-13`, `TC-UI-12` e il `TC-DATA-09` aggiornato.
   - **Frontend Vite (`docker exec whatif-frontend-1 npm run build`)**: **PASS** (`✓ 297 modules transformed`, 0 errori, build completata in `1.97s`).
   - **Gate `08-security-architect`**: **`VALIDATO CON OSSERVAZIONI`** (`0 BLK-*`, modello pesi & AppSec intatti).
+- **Ciclo corrente (`IDEA-13` — Priority a 6 livelli & Risk SLA Req. 20 + `CTRL-IP-ALLOWLIST` + `D-01..D-04` + `APPSEC-01..05`) — Gate `08-security-architect`: `VALIDATO CON OSSERVAZIONI`**:
+  - **Backend Django (`docker exec whatif-backend-1 python manage.py test api -v 2`)**: **68/68 eseguiti PASS (`OK`, `skipped=6` su `TC-UI-07..12` in container backend)** su catalogo ampliato (**17** contromisure con `CTRL-IP-ALLOWLIST`, **16** domande triage / **42** opzioni). Aggiunti in coda da `07-qa-tester` i docstring `TC-PRI-01..24` e i nuovi test `TC-PRI-25` (`APPSEC-05`) e `TC-PRI-26` (contratto `App.vue` `IDEA-13`), portando la suite a **70 test totali** (`68+`, in attesa di run Docker finale con mount repo per verifica a `0 SKIP`).
+  - **Frontend Vite (`docker exec whatif-frontend-1 npm run build`)**: **PASS** (build verde post-gate `08-security-architect`).
 
 ---
 
@@ -85,6 +88,37 @@
 | `TC-ENG-13` | `IDEA-18` (`FA-03`, `FA-08`) | Traduzione parlante in italiano PM dei campi `plain_effect`, `context_direction`, `effect_status` e `affected_base_metrics` su `GET /api/data/` (`countermeasures` e opzioni di `technical_triage_questions`) e su `POST /api/calculate/` (`applied_mitigations` e `applied_triage_factors`), con verifica invarianza matematica. | Copertura completa di tutti i profili: Preventive multi-metrica, Detective, Neutro, Aggravante multi-metrica (`MS+MC`), Aggravante con `CR` (`MC+CR` deduplicato in `"Confidentiality (C) e criticità dei dati"`), Aggravante operativo MTTD, Mitigante con `linked_countermeasures` attivo/spento, No-op già riflesso nella profilazione base; **zero sigle `MAV..AR`** (`MAV`, `MAC`, `MPR`, `MUI`, `MS`, `MC`, `MI`, `MA`, `CR`, `IR`, `AR`) nei `plain_effect` restituiti dalle API e **invarianza matematica totale** rispetto alla baseline CVSS v3.1. | `Auto` | `PASS` |
 
 ---
+
+### 2b. Priority a 6 livelli & Risk SLA (`TC-PRI-*`, `IDEA-13`)
+
+| ID | Requisito / Origine | Descrizione & Precondizioni / Input | Risultato Atteso | Automazione | Stato |
+|---|---|---|---|---|---|
+| `TC-PRI-01` | `IDEA-13` (Matrice SLA) | Verifica `priority_sla_matrix.json` tramite `load_priority_matrix()`. | 6 livelli ufficiali con SLA esatti: `Emergency` (7 gg / 168 h), `Urgent` (15 gg / 360 h), `Critical` (30 gg / 720 h), `High` (90 gg / 2160 h), `Medium` (180 gg / 4320 h), `Low` (365 gg / 8760 h). | `Auto` | `PASS` |
+| `TC-PRI-02` | `IDEA-13` (Public No-Auth) | Impatto critico pubblico senza autenticazione su `corporate` vs `customer_service`. | `corporate` → `P1 - Emergency` (`7` gg / `168` h); `customer_service` → `P2 - Urgent` (`15` gg). | `Auto` | `PASS` |
+| `TC-PRI-03` | `IDEA-13` (Fattori Mitiganti) | Impatto critico con esposizione `wide_internal`/`restricted_internal` o auth debole (`PR:L`). | Degrada a `P3 - Critical` (`30` gg). | `Auto` | `PASS` |
+| `TC-PRI-04` | `IDEA-13` (Non Immediata) | Impatto critico con `PR:H`, `AC:H` intrinseco, `UI:R` o `PR:L` + `restricted_internal`. | Degrada a `P4 - High` (`90` gg). | `Auto` | `PASS` |
+| `TC-PRI-05` | `IDEA-13` (Fasce Inferiori) | Impatti Severo, Moderato (`C:L`) e Marginale (`C:N/I:N/A:N`). | Rispettivamente `P4 - High`, `P5 - Medium` (`180` gg) e `P6 - Low` (`365` gg). | `Auto` | `PASS` |
+| `TC-PRI-06` | `IDEA-13` (Default Exposure) | Omissione `exposure`: derivazione automatica da `AV` effettivo. | `AV:L` → `not_exposed` (`exposure_defaulted_from_av=True`, `P4 - High`); `AV:N` → `public`. | `Auto` | `PASS` |
+| `TC-PRI-07` | `IDEA-13` (Non Exploitabile) | `priority_context: {"exploitable": false}` su vettore critico `9.8`. | Risulta `P6 - Low`. | `Auto` | `PASS` |
+| `TC-PRI-08` | `IDEA-13` (Floor ACN) | `acn_notification=True` su `Medium` (`5.3`) vs `Emergency` (`9.8`). | Forza almeno `P2 - Urgent` (`acn_floor_applied=True`) e non abbassa mai `P1 - Emergency` (`acn_floor_applied=False`). | `Auto` | `PASS` |
+| `TC-PRI-09` | `IDEA-13` (Info Only) | Flag `exploited_in_the_wild=True` e `chain_present=True`. | Tracciati in `priority_informational` senza alterare `action_priority`. | `Auto` | `PASS` |
+| `TC-PRI-10` | `IDEA-13` (Override 2LoD) | `override` con motivazione valida (`>= 20` char) vs motivazione corta / livello ignoto. | Valido aggiorna `priority_final`, `risk_sla` e `priority_proposed`; invalido restituisce `error`. | `Auto` | `PASS` |
+| `TC-PRI-11` | `IDEA-13` (Validazione) | Tipi/enum invalidi in `priority_context` (`asset_type`, `exposure`, `exploitable`, stringa). | Restituisce `error`. | `Auto` | `PASS` |
+| `TC-PRI-12` | `IDEA-13` (CIA Effettiva) | Impatto valutato sui pilastri CIA post-mitigazione (`CTRL-CSP`). | Priority coerente con CIA effettiva risultante (`P5 - Medium` / `P6 - Low`). | `Auto` | `PASS` |
+| `TC-PRI-13` | `IDEA-13` (REST API) | `GET /api/data/` e `POST /api/calculate/` con `priority_context` valido e invalido. | `/api/data/` espone `priority_matrix` (6 livelli); `/api/calculate/` ritorna `200` (`P2 - Urgent`) o `400` su override corto. | `Auto` | `PASS` |
+| `TC-PRI-14` | `CTRL-IP-ALLOWLIST` | `CTRL-IP-ALLOWLIST` (`MAV:A`) su `AV:N` (`9.8`) e su asset già dietro VPN (`AV:A`). | Su `AV:N`: `8.8`, `MAV:A`, `P1 → P4 High`; su `AV:A` nessuna doppia riduzione (`real_risk_score == original_score`). | `Auto` | `PASS` |
+| `TC-PRI-15` | `IDEA-13` (`MF-01`, `OBS-04`) | ACN su score `0.0`, su non-exploitabile e su `customer_service`. | Vince sempre `P2 - Urgent` (`15` gg) con `action_guidance` coerente (mai `"nessuna remediation urgente"`). | `Auto` | `PASS` |
+| `TC-PRI-16` | `IDEA-13` (Hardening API) | `POST /api/calculate/` con `priority_context` di 17 chiavi (`> 16`). | Rifiutato con HTTP `400`. | `Auto` | `PASS` |
+| `TC-PRI-17` | `D-01` (Opzione A) | `CTRL-WAF` (`MAC:H` compensativo), `CTRL-MFA` su `PR:N`, `AC:H` intrinseco. | `CTRL-WAF` scende max a `P3 - Critical` (`30` gg); `CTRL-MFA` su `PR:N` resta `P1 - Emergency`; `AC:H` base porta a `P4 - High`. | `Auto` | `PASS` |
+| `TC-PRI-18` | `D-02` (Multi-High) | `PR:L + S:U + C:H/I:H/A:H` (`8.8 < 9.0`) vs `PR:H`. | `8.8` con `>= 2` pilastri `H` entra in `impact_class="critical"` (`P3 - Critical`, `30` gg); `PR:H` resta `P4 - High`. | `Auto` | `PASS` |
+| `TC-PRI-19` | `D-03`, `APPSEC-02` | ACN server-side lock su `exposure != "public"` e downgrade con/senza deroga formale. | Rifiuta `exposure != "public"` e downgrade senza `acn_derogation_approved`; consente con `[DEROGA FLOOR NORMATIVO ACN L. 90/2024]`. | `Auto` | `PASS` |
+| `TC-PRI-20` | `D-04` (Monotonicità) | `not_exposed` su `9.8` e `CTRL-IP-ALLOWLIST` con `wide_internal` vs auto `restricted_internal`. | `not_exposed` sempre `P4 - High`; `AV:A`/`MAV:A` + `wide_internal` → `P3 - Critical` (`30` gg); auto `restricted_internal` → `P4 - High`. | `Auto` | `PASS` |
+| `TC-PRI-21` | `APPSEC-01/03/04` | Fuzzing `priority_context`: tipi unhashable (`[]`, `{}`), chiavi ignote, newline/extra key in `override`. | Tutti rifiutati con HTTP `400` (nessun `500`). | `Auto` | `PASS` |
+| `TC-PRI-22` | `IDEA-13` (Single High) | `C:H`, `I:H` o `A:H` singoli su pubblico `PR:N`/`UI:N`/`AC:L` vs `wide_internal`/`PR:L`/`UI:R`. | Pubblico senza auth → `P1 - Emergency` (`P2 - Urgent` Customer); altrimenti `P4 - High`. | `Auto` | `PASS` |
+| `TC-PRI-23` | `IDEA-13` (Non-Network AV) | Vettori critici `AV:A`, `AV:L`, `AV:P`. | Tutti classificati `P4 - High`. | `Auto` | `PASS` |
+| `TC-PRI-24` | `IDEA-13` (Tab 2 → PR:N) | Risposta `gen_account_provisioning` = Self-Registration Pubblica su `PR:L`. | Aggrava `authentication="none"` elevando `P3 - Critical` → `P1 - Emergency`. | `Auto` | `PASS` |
+| `TC-PRI-25` | `APPSEC-05` (Sanitizzazione) | Bidi/control char (`\u202e`, `\x00`) in `override.reason`, `reason > 1000` char, `override` non-dict, flag non booleani. | Reason valido sanitizzato senza bidi/control char; bypass sotto `20` char effettivi, `> 1000` char, `override` non-dict e flag non-bool → HTTP `400`. | `Auto` | `IN VERIFICA` |
+| `TC-PRI-26` | `IDEA-13` (Frontend `App.vue`) | Verifica statica su `App.vue`: `priority_context`, `priority_matrix`, `"ACN segnala solo tematiche su asset esposti"`, `acn_derogation_approved`, `[DEROGA FLOOR NORMATIVO ACN L. 90/2024]`, `sanitizeSingleLine`, `maxlength="1000"`, `calcError`, igiene XSS. | Tutti i contratti UI/Verbale/AVIT e guardie di sicurezza presenti (skip automatico in container solo-backend se `App.vue` non montato). | `Auto` + `Statico` | `IN VERIFICA` |
 
 ## 3. Endpoint REST API (`TC-API-*`)
 
@@ -153,7 +187,7 @@
 ## Comandi di Verifica Docker (per Orchestratore)
 
 ```powershell
-# 1. Suite automatica Django (TC-DATA-01..10, TC-ENG-01..13, TC-API-01..07, TC-MATCH-01..05, TC-UI-07..12, TC-SEC-03)
+# 1. Suite automatica Django (TC-DATA-01..10, TC-ENG-01..13, TC-PRI-01..26, TC-API-01..07, TC-MATCH-01..05, TC-UI-07..12, TC-SEC-03)
 docker exec whatif-backend-1 python manage.py test api -v 2
 
 # 2. Verifica compilazione frontend Vite / Vue 3 (include verifica build TC-UI-06..12)

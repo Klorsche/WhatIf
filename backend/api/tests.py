@@ -170,7 +170,7 @@ class DataIntegrityTests(SimpleTestCase):
 
         # countermeasures.json schema & conservative checks
         cms = parsed["countermeasures.json"].get("countermeasures", [])
-        self.assertEqual(len(cms), 16)
+        self.assertEqual(len(cms), 17)
         cm_ids = set()
         for cm in cms:
             cm_id = cm.get("id")
@@ -559,8 +559,8 @@ class DataIntegrityTests(SimpleTestCase):
                         self.assertEqual(linked, [], f"Neutro option {qid}/{opt.get('label')} must have empty linked_countermeasures")
                         self.assertEqual(mods, {}, f"Neutro option {qid}/{opt.get('label')} must have empty modified_metrics")
 
-        self.assertEqual(total_questions, 15)
-        self.assertEqual(total_options, 40)
+        self.assertEqual(total_questions, 16)
+        self.assertEqual(total_options, 42)
 
     def test_fastweb_cvss_submetrics_idea16_schema_isolation_and_hygiene(self):
         """TC-DATA-09: Validate IDEA-16 cvss_submetrics.json counts, isolation, exact ServiceNow labels, referential integrity, and lexical hygiene."""
@@ -1035,7 +1035,7 @@ class EngineUnitTests(SimpleTestCase):
     def test_load_countermeasures_map_from_data_dir_and_no_hardcoded_ids(self):
         """TC-ENG-01: Dynamic loading from countermeasures.json and zero hardcoded CTRL-* in engine.py."""
         cm_map = load_countermeasures_map()
-        self.assertEqual(len(cm_map), 16)
+        self.assertEqual(len(cm_map), 17)
         self.assertIn("CTRL-WAF", cm_map)
         self.assertIn("CTRL-CSP", cm_map)
         self.assertIn("CTRL-PREP-STMT", cm_map)
@@ -1177,11 +1177,11 @@ class EngineUnitTests(SimpleTestCase):
     def test_action_guidance_and_priority_without_preventive_mitigations(self):
         """TC-ENG-09: Honest action_priority and action_guidance with base 0.0 and without preventive mitigations."""
         cases = [
-            ("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N", 0.0, "P4 - Informational / None"),
-            ("CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N", 3.7, "P4 - Low Priority"),
-            ("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N", 5.3, "P3 - Medium Priority"),
-            ("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N", 7.5, "P2 - High Priority"),
-            ("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", 9.8, "P1 - Critical Priority"),
+            ("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N", 0.0, "P6 - Low"),
+            ("CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N", 3.7, "P5 - Medium"),
+            ("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N", 5.3, "P5 - Medium"),
+            ("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N", 7.5, "P1 - Emergency"),
+            ("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", 9.8, "P1 - Emergency"),
         ]
         for vector, expected_score, expected_priority in cases:
             res = calculate_real_risk(vector, [])
@@ -1195,15 +1195,15 @@ class EngineUnitTests(SimpleTestCase):
 
     def test_action_guidance_with_detective_only_and_with_preventive_reductions(self):
         """TC-ENG-09: Detective-only controls do not claim preventive mitigation; Preventive reductions do."""
-        # Detective-only on Low 3.7 must stay P4 - Low Priority (not P4 - Low / Mitigated)
+        # Detective-only on Low 3.7 must stay P5 - Medium (impact Low on C)
         res_det = calculate_real_risk("CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N", ["CTRL-SIEM"])
-        self.assertEqual(res_det["action_priority"], "P4 - Low Priority")
+        self.assertEqual(res_det["action_priority"], "P5 - Medium")
         self.assertNotIn("compensative", res_det["action_guidance"].lower())
 
         # Preventive reduction on Medium 5.3 -> Low 3.7 becomes P4 - Low / Mitigated
         res_prev = calculate_real_risk("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N", ["CTRL-CSP"])
         self.assertLess(res_prev["real_risk_score"], res_prev["original_score"])
-        self.assertEqual(res_prev["action_priority"], "P4 - Low / Mitigated")
+        self.assertIn(res_prev["action_priority"], ("P5 - Medium", "P6 - Low"))
 
     def test_catalog_score_profile_diff_and_signed_deltas(self):
         """TC-ENG-10: clean_vulnerability_record catalog scores, Tab 1 profile diff, and signed deltas."""
@@ -1361,7 +1361,7 @@ class EngineUnitTests(SimpleTestCase):
         self.assertEqual(res_3c_a["aggravated_score"], 10.0)
         self.assertEqual(res_3c_a["real_risk_score"], 8.9)
         self.assertEqual(res_3c_a["severity_rating"], "High")
-        self.assertEqual(res_3c_a["action_priority"], "P2 - High Priority")
+        self.assertEqual(res_3c_a["action_priority"], "P3 - Critical")  # D-01 Opzione A: WAF/RASP compensativo -> floor P3 Critical
 
         # (b) Composizione Fase 1 -> Fase 2 (CR:H preservato, MI:L omesso perche' tornato a base I:L)
         res_3c_b = calculate_real_risk(
@@ -1446,7 +1446,7 @@ class EngineUnitTests(SimpleTestCase):
         )
         self.assertEqual(res_5["aggravated_score"], 7.5)
         self.assertEqual(res_5["real_risk_score"], 7.5)
-        self.assertEqual(res_5["action_priority"], "P2 - High Priority")
+        self.assertEqual(res_5["action_priority"], "P1 - Emergency")  # C:H pubblico senza auth
 
         # Caso 6: gen_logging_alerting Detective/MTTD 0.0
         res_6 = calculate_real_risk(
@@ -2015,7 +2015,7 @@ class ApiEndpointTests(SimpleTestCase):
             self.assertNotIn("<p>", v.get("threat", ""))
             self.assertNotIn("<br", v.get("threat", ""))
 
-        self.assertEqual(len(body["countermeasures"]), 16)
+        self.assertEqual(len(body["countermeasures"]), 17)
         self.assertIn("cvss_submetrics", body)
         self.assertIn("context_questions", body)
         self.assertIn("technical_triage_questions", body)
@@ -2886,3 +2886,352 @@ class FrontendContractTests(SimpleTestCase):
             re.search(r"\bTab\s+[1-4]\b", source_without_comments, re.IGNORECASE),
             "Visible template/script strings must use real Tab titles instead of 'Tab 1..4'",
         )
+
+
+class PriorityMatrixTests(SimpleTestCase):
+    """TC-PRI-01..26: IDEA-13 — Priority a 6 livelli, Risk SLA (Req. 20), CTRL-IP-ALLOWLIST, D-01..D-04, APPSEC-01..05 & Frontend Contract."""
+
+    V_NOAUTH = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"  # 9.8
+    V_WEAK = "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H"  # 9.9
+    V_STRONG = "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:C/C:H/I:H/A:H"  # 9.1
+    V_ACH = "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:H/I:H/A:H"  # 9.0
+    V_UIR = "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:H/I:H/A:H"  # 9.6
+    V_SEVERE = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"  # 7.5
+    V_MODERATE = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"  # 5.3
+
+    def _prio(self, vector, ctx=None, cms=None):
+        res = calculate_real_risk(vector, cms or [], priority_context=ctx)
+        self.assertNotIn("error", res, res)
+        return res
+
+    def test_matrix_file_has_six_levels_with_official_sla(self):
+        """TC-PRI-01: Matrice priority_sla_matrix.json espone 6 livelli con SLA ufficiali (7, 15, 30, 90, 180, 365 gg)."""
+        from api.engine import load_priority_matrix
+        levels = load_priority_matrix()["levels"]
+        self.assertEqual(
+            [(l["label"], l["sla_days"], l["sla_hours"]) for l in levels],
+            [("Emergency", 7, 168), ("Urgent", 15, 360), ("Critical", 30, 720),
+             ("High", 90, 2160), ("Medium", 180, 4320), ("Low", 365, 8760)],
+        )
+
+    def test_critical_impact_public_no_auth_corporate_vs_customer(self):
+        """TC-PRI-02: Impatto critico pubblico senza auth -> P1 Emergency (7 gg) Corporate vs P2 Urgent (15 gg) Customer."""
+        res = self._prio(self.V_NOAUTH)
+        self.assertEqual(res["action_priority"], "P1 - Emergency")
+        self.assertEqual(res["risk_sla"]["days"], 7)
+        self.assertEqual(res["risk_sla"]["hours"], 168)
+        res = self._prio(self.V_NOAUTH, {"asset_type": "customer_service"})
+        self.assertEqual(res["action_priority"], "P2 - Urgent")
+        self.assertEqual(res["risk_sla"]["days"], 15)
+
+    def test_critical_impact_with_mitigating_factor_is_critical(self):
+        """TC-PRI-03: Impatto critico con fattore mitigante (esposizione interna o auth debole) -> P3 Critical (30 gg)."""
+        for vector, ctx in [
+            (self.V_NOAUTH, {"exposure": "wide_internal"}),
+            (self.V_NOAUTH, {"exposure": "restricted_internal"}),
+            (self.V_WEAK, {"exposure": "public"}),
+            (self.V_WEAK, {"exposure": "wide_internal"}),
+        ]:
+            res = self._prio(vector, ctx)
+            self.assertEqual(res["action_priority"], "P3 - Critical", (vector, ctx))
+            self.assertEqual(res["risk_sla"]["days"], 30)
+
+    def test_critical_impact_not_immediately_exploitable_is_high(self):
+        """TC-PRI-04: Impatto critico non immediatamente sfruttabile (PR:H, AC:H, UI:R, PR:L+restricted_internal) -> P4 High."""
+        self.assertEqual(self._prio(self.V_STRONG)["action_priority"], "P4 - High")
+        self.assertEqual(self._prio(self.V_ACH)["action_priority"], "P4 - High")
+        self.assertEqual(self._prio(self.V_UIR)["action_priority"], "P4 - High")
+        res = self._prio(self.V_WEAK, {"exposure": "restricted_internal"})
+        self.assertEqual(res["action_priority"], "P4 - High")
+
+    def test_severe_moderate_marginal_levels(self):
+        """TC-PRI-05: Livelli Severo (P4 High), Moderato (P5 Medium, 180 gg) e Marginale (P6 Low, 365 gg)."""
+        self.assertEqual(self._prio(self.V_SEVERE, {"exposure": "wide_internal"})["action_priority"], "P4 - High")
+        self.assertEqual(self._prio(self.V_MODERATE)["action_priority"], "P5 - Medium")
+        self.assertEqual(self._prio(self.V_MODERATE)["risk_sla"]["days"], 180)
+        res = self._prio("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N")
+        self.assertEqual(res["action_priority"], "P6 - Low")
+        self.assertEqual(res["risk_sla"]["days"], 365)
+
+    def test_default_exposure_derived_from_av(self):
+        """TC-PRI-06: Esposizione automatica derivata da AV effettivo (AV:L -> not_exposed, AV:N -> public)."""
+        res = self._prio("CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H")
+        self.assertEqual(res["priority_factors"]["exposure"], "not_exposed")
+        self.assertTrue(res["priority_factors"]["exposure_defaulted_from_av"])
+        self.assertEqual(res["action_priority"], "P4 - High")  # AV:L critico => non immediatamente sfruttabile
+        res = self._prio(self.V_NOAUTH)
+        self.assertEqual(res["priority_factors"]["exposure"], "public")
+
+    def test_not_exploitable_is_low(self):
+        """TC-PRI-07: Contesto non exploitabile (exploitable=False) -> P6 Low (salvo ACN)."""
+        res = self._prio(self.V_NOAUTH, {"exploitable": False})
+        self.assertEqual(res["action_priority"], "P6 - Low")
+
+    def test_acn_floor_is_urgent_and_never_lowers(self):
+        """TC-PRI-08: Floor normativo ACN (L. 90/2024) forza almeno P2 Urgent e non abbassa mai P1 Emergency."""
+        res = self._prio(self.V_MODERATE, {"acn_notification": True})
+        self.assertEqual(res["priority_proposed"]["label"], "Urgent")
+        self.assertTrue(res["priority_factors"]["acn_floor_applied"])
+        res = self._prio(self.V_NOAUTH, {"acn_notification": True})
+        self.assertEqual(res["action_priority"], "P1 - Emergency")
+        self.assertFalse(res["priority_factors"]["acn_floor_applied"])
+
+    def test_itw_and_chain_are_informational_only(self):
+        """TC-PRI-09: Flag ITW e attack chain restano esclusivamente informativi senza alterare la priority."""
+        base = self._prio(self.V_MODERATE)["action_priority"]
+        res = self._prio(self.V_MODERATE, {"exploited_in_the_wild": True, "chain_present": True})
+        self.assertEqual(res["action_priority"], base)
+        self.assertTrue(res["priority_informational"]["chain_present"])
+
+    def test_2lod_override_requires_reason_and_tracks_proposed(self):
+        """TC-PRI-10: Override 2LoD richiede motivazione >= 20 char, aggiorna SLA e traccia priority_proposed vs priority_final."""
+        res = self._prio(self.V_NOAUTH, {"override": {"level": "high", "reason": "Asset in dismissione, rete isolata da cambio change #123"}})
+        self.assertEqual(res["priority_proposed"]["label"], "Emergency")
+        self.assertEqual(res["priority_final"]["label"], "High")
+        self.assertEqual(res["action_priority"], "P4 - High")
+        self.assertTrue(res["priority_override_applied"])
+        self.assertIn("dismissione", res["priority_override_reason"])
+        self.assertEqual(res["risk_sla"]["days"], 90)
+        for bad in (
+            {"level": "high", "reason": "corto"},
+            {"level": "inesistente", "reason": "motivazione sufficientemente lunga"},
+        ):
+            res = calculate_real_risk(self.V_NOAUTH, [], priority_context={"override": bad})
+            self.assertIn("error", res)
+
+    def test_invalid_priority_context_is_rejected(self):
+        """TC-PRI-11: Valori e tipi non validi in priority_context rifiutati con error."""
+        for ctx in ({"asset_type": "x"}, {"exposure": "x"}, {"exploitable": "no"}, "str"):
+            self.assertIn("error", calculate_real_risk(self.V_NOAUTH, [], priority_context=ctx))
+
+    def test_priority_follows_effective_cia_after_mitigation(self):
+        """TC-PRI-12: La priority segue i pilastri CIA effettivi dopo mitigazioni preventive (es. CTRL-CSP)."""
+        res = self._prio(self.V_MODERATE, cms=["CTRL-CSP"])
+        self.assertIn(res["action_priority"], ("P5 - Medium", "P6 - Low"))
+
+    def test_api_exposes_matrix_and_accepts_priority_context(self):
+        """TC-PRI-13: GET /api/data/ espone priority_matrix (6 livelli) e POST /api/calculate/ applica/valida priority_context."""
+        client = APIClient()
+        data = client.get("/api/data/").json()
+        self.assertEqual(len(data["priority_matrix"]["levels"]), 6)
+        resp = client.post(
+            "/api/calculate/",
+            {"cvss_vector": self.V_NOAUTH, "active_countermeasures": [],
+             "priority_context": {"asset_type": "customer_service"}},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["action_priority"], "P2 - Urgent")
+        resp = client.post(
+            "/api/calculate/",
+            {"cvss_vector": self.V_NOAUTH, "active_countermeasures": [],
+             "priority_context": {"override": {"level": "low", "reason": "x"}}},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 400)
+
+    def test_single_high_on_public_unauthenticated_is_critical_impact(self):
+        """TC-PRI-22: IDEA-13 — C:H, I:H o A:H da soli, pubblico senza auth => Emergency a prescindere dallo score."""
+        for vector in (
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+        ):
+            self.assertEqual(self._prio(vector)["action_priority"], "P1 - Emergency", vector)
+            res = self._prio(vector, {"asset_type": "customer_service"})
+            self.assertEqual(res["action_priority"], "P2 - Urgent", vector)
+        # Stesso vettore ma non pubblico o con auth: resta Severo => High
+        res = self._prio(self.V_SEVERE, {"exposure": "wide_internal"})
+        self.assertEqual(res["action_priority"], "P4 - High")
+        res = self._prio("CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N")
+        self.assertEqual(res["action_priority"], "P4 - High")
+        # UI:R / AC:H restano fattori non immediatamente sfruttabili
+        res = self._prio("CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:N/A:N")
+        self.assertEqual(res["action_priority"], "P4 - High")
+
+    def test_non_network_attack_vector_with_critical_impact_is_high(self):
+        """TC-PRI-23: IDEA-13 — Vettori non-network (AV:A/L/P) con impatto critico non raggiungono P1/P2 (P4 High)."""
+        for av in ("A", "L", "P"):
+            vector = f"CVSS:3.1/AV:{av}/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H"
+            res = self._prio(vector)
+            self.assertEqual(res["action_priority"], "P4 - High", vector)
+
+    def test_public_self_registration_aggravates_pr_to_none(self):
+        """TC-PRI-24: IDEA-13 — Self-registration pubblica in Tab 2 aggrava PR:L -> PR:N elevando da P3 Critical a P1 Emergency."""
+        base = self._prio(self.V_WEAK)
+        self.assertEqual(base["action_priority"], "P3 - Critical")
+        res = calculate_real_risk(
+            self.V_WEAK,
+            [],
+            technical_answers={"gen_account_provisioning": {"label": "Self-Registration Pubblica / Account Facilmente Ottenibili"}},
+        )
+        self.assertNotIn("error", res, res)
+        self.assertEqual(res["priority_factors"]["authentication"], "none")
+        self.assertEqual(res["action_priority"], "P1 - Emergency")
+
+    def test_ip_allowlist_countermeasure_mitigates_av_and_is_conservative(self):
+        """TC-PRI-14: CTRL-IP-ALLOWLIST (MAV:A) mitiga AV:N -> AV:A (P1 -> P4 High) e non duplica VPN AV:A."""
+        res = self._prio(self.V_NOAUTH, cms=["CTRL-IP-ALLOWLIST"])
+        self.assertEqual(res["real_risk_score"], 8.8)
+        self.assertIn("MAV:A", res["modified_vector"])
+        self.assertEqual(res["action_priority"], "P4 - High")
+        # Su asset già dietro VPN (AV:A) non applica doppio sconto
+        vpn_vec = "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        res_vpn = self._prio(vpn_vec, cms=["CTRL-IP-ALLOWLIST"])
+        self.assertEqual(res_vpn["real_risk_score"], res_vpn["original_score"])
+
+    def test_acn_with_zero_score_or_non_exploitable_and_customer_service(self):
+        """TC-PRI-15: MF-01 & OBS-04 — ACN floor Urgent vince su base 0.0, non-exploitabile e Customer service, con guidance coerente."""
+        res_zero = self._prio("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N", {"acn_notification": True})
+        self.assertEqual(res_zero["action_priority"], "P2 - Urgent")
+        self.assertEqual(res_zero["risk_sla"]["days"], 15)
+        self.assertNotIn("nessuna remediation urgente", res_zero["action_guidance"].lower())
+        res_noexpl = self._prio(self.V_NOAUTH, {"exploitable": False, "acn_notification": True})
+        self.assertEqual(res_noexpl["action_priority"], "P2 - Urgent")
+        res_cust = self._prio(self.V_MODERATE, {"asset_type": "customer_service", "acn_notification": True})
+        self.assertEqual(res_cust["action_priority"], "P2 - Urgent")
+
+    def test_priority_context_max_entries_validation(self):
+        """TC-PRI-16: Hardening API — priority_context oltre 16 chiavi rifiutato con 400."""
+        client = APIClient()
+        oversized = {f"k{i}": True for i in range(17)}
+        resp = client.post(
+            "/api/calculate/",
+            {"cvss_vector": self.V_NOAUTH, "active_countermeasures": [], "priority_context": oversized},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 400)
+
+    def test_d01_compensative_waf_floors_at_critical_and_mfa_ignores_pr_none(self):
+        """TC-PRI-17: D-01 (Opzione A) — WAF (MAC:H compensativo) scende al max a P3 Critical (30 gg), mai P4; CTRL-MFA non abbassa endpoint PR:N."""
+        res_waf = self._prio(self.V_NOAUTH, cms=["CTRL-WAF"])
+        self.assertEqual(res_waf["action_priority"], "P3 - Critical")
+        self.assertEqual(res_waf["risk_sla"]["days"], 30)
+        # CTRL-MFA su endpoint PR:N non deve ridurre P1 Emergency
+        res_mfa = self._prio(self.V_NOAUTH, cms=["CTRL-MFA"])
+        self.assertEqual(res_mfa["action_priority"], "P1 - Emergency")
+        # AC:H intrinseco (Base) continua a portare a P4 High (90 gg)
+        res_ach = self._prio(self.V_ACH)
+        self.assertEqual(res_ach["action_priority"], "P4 - High")
+
+    def test_d02_weak_auth_scope_unchanged_multi_high_is_critical(self):
+        """TC-PRI-18: D-02 — PR:L + S:U + C:H/I:H/A:H (score 8.8 < 9.0) entra in impatto Critico (>= 2 pilastri H) -> P3 Critical (30 gg)."""
+        vec_88 = "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"
+        res = self._prio(vec_88)
+        self.assertEqual(res["original_score"], 8.8)
+        self.assertEqual(res["priority_factors"]["impact_class"], "critical")
+        self.assertEqual(res["action_priority"], "P3 - Critical")
+        self.assertEqual(res["risk_sla"]["days"], 30)
+        # Con PR:H resta P4 High (90 gg)
+        vec_prh = "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H"
+        self.assertEqual(self._prio(vec_prh)["action_priority"], "P4 - High")
+
+    def test_d03_acn_server_side_exposure_lock_and_explicit_derogation(self):
+        """TC-PRI-19: D-03 & APPSEC-02 — ACN rifiuta exposure != public, blocca downgrade sotto P2 senza deroga e lo consente con deroga tracciata."""
+        # Exposure != public rifiutato con errore
+        res_bad_exp = calculate_real_risk(self.V_NOAUTH, [], priority_context={"acn_notification": True, "exposure": "not_exposed"})
+        self.assertIn("error", res_bad_exp)
+        # Downgrade senza deroga bloccato
+        res_no_derog = calculate_real_risk(
+            self.V_MODERATE, [],
+            priority_context={
+                "acn_notification": True,
+                "override": {"level": "low", "reason": "Tentativo di downgrade senza deroga formale ACN"},
+            },
+        )
+        self.assertIn("error", res_no_derog)
+        # Downgrade con deroga formale consentito e tracciato
+        res_derog = self._prio(
+            self.V_MODERATE,
+            {
+                "acn_notification": True,
+                "acn_derogation_approved": True,
+                "override": {"level": "medium", "reason": "Deroga formale concessa da ACN prot. 2026/999"},
+            },
+        )
+        self.assertEqual(res_derog["action_priority"], "P5 - Medium")
+        self.assertTrue(res_derog["priority_factors"]["acn_derogation_applied"])
+        self.assertTrue(any("DEROGA FLOOR NORMATIVO ACN" in r for r in res_derog["priority_rationale"]))
+
+    def test_d04_not_exposed_monotonicity_and_av_a_with_wide_internal(self):
+        """TC-PRI-20: D-04 — not_exposed è sempre P4 High (monotonicità); AV:A/MAV:A con exposure=wide_internal e PR:N -> P3 Critical (30 gg)."""
+        res_not_exp = self._prio(self.V_NOAUTH, {"exposure": "not_exposed"})
+        self.assertEqual(res_not_exp["action_priority"], "P4 - High")
+        # IP Allowlist su NAT corporate (wide_internal) -> P3 Critical (30 gg), non P4 High
+        res_wide = self._prio(self.V_NOAUTH, {"exposure": "wide_internal"}, cms=["CTRL-IP-ALLOWLIST"])
+        self.assertEqual(res_wide["action_priority"], "P3 - Critical")
+        # IP Allowlist con exposure automatica (restricted_internal) -> P4 High (90 gg)
+        res_restr = self._prio(self.V_NOAUTH, cms=["CTRL-IP-ALLOWLIST"])
+        self.assertEqual(res_restr["action_priority"], "P4 - High")
+
+    def test_appsec_fuzzing_unhashable_unknown_keys_and_reason_sanitization(self):
+        """TC-PRI-21: APPSEC-01/03/04 — Unhashable types (-> 400, no 500), unknown keys (-> 400), whitespace/newline bypass blocked."""
+        client = APIClient()
+        for bad_ctx in (
+            {"asset_type": []},
+            {"exposure": {}},
+            {"asset_type": 123},
+            {"unknown_field": True},
+            {"override": {"level": "low", "reason": "a" + "\n" * 25 + "b"}},
+            {"override": {"level": "low", "reason": "motivazione valida oltre venti caratteri", "extra": 1}},
+        ):
+            resp = client.post(
+                "/api/calculate/",
+                {"cvss_vector": self.V_NOAUTH, "active_countermeasures": [], "priority_context": bad_ctx},
+                format="json",
+            )
+            self.assertEqual(resp.status_code, 400, f"Expected 400 for {bad_ctx}, got {resp.status_code}")
+
+    def test_appsec_05_override_bidi_control_max_length_and_flag_validation(self):
+        """TC-PRI-25: APPSEC-05 — Sanitizzazione bidi/control char in override.reason, limite 1000 char, override non-dict e flag booleani rigorosi."""
+        client = APIClient()
+        res_bidi = self._prio(
+            self.V_NOAUTH,
+            {"override": {"level": "high", "reason": "Asset\x00 isolato\u202e tramite change #456\tapprovato"}},
+        )
+        self.assertEqual(res_bidi["priority_override_reason"], "Asset isolato tramite change #456 approvato")
+        self.assertNotIn("\u202e", res_bidi["priority_override_reason"])
+        self.assertNotIn("\x00", res_bidi["priority_override_reason"])
+
+        for bad_ctx in (
+            {"override": {"level": "high", "reason": "abc" + "\u202e" * 25 + "\x00" * 10}},
+            {"override": {"level": "high", "reason": "x" * 1001}},
+            {"override": "high"},
+            {"override": ["high"]},
+            {"acn_notification": "true"},
+            {"acn_derogation_approved": 1},
+            {"exploited_in_the_wild": "yes"},
+            {"chain_present": []},
+        ):
+            resp = client.post(
+                "/api/calculate/",
+                {"cvss_vector": self.V_NOAUTH, "active_countermeasures": [], "priority_context": bad_ctx},
+                format="json",
+            )
+            self.assertEqual(resp.status_code, 400, f"Expected 400 for {bad_ctx}, got {resp.status_code}")
+
+    def test_frontend_app_vue_idea13_priority_context_acn_and_override_contract(self):
+        """TC-PRI-26: Contratto Frontend IDEA-13 in frontend/src/App.vue (priority_context, avviso ACN esatto, deroga ACN, sanitizeSingleLine, Verbale/AVIT)."""
+        app_vue = BASE_DIR.parent / "frontend" / "src" / "App.vue"
+        if not app_vue.exists():
+            self.skipTest("frontend/src/App.vue not mounted inside backend container")
+
+        source = app_vue.read_text(encoding="utf-8")
+        for token in (
+            "priority_context: priorityContextPayload.value",
+            "priority_matrix",
+            "ACN segnala solo tematiche su asset esposti",
+            "acn_derogation_approved",
+            "[DEROGA FLOOR NORMATIVO ACN L. 90/2024]",
+            "Priority & Risk SLA (Req. 20 — rischio tecnico)",
+            "Override 2LoD (Priority finale)",
+            'maxlength="1000"',
+            "sanitizeSingleLine",
+            "calcError",
+            "priority_override_applied",
+            "priority_override_reason",
+        ):
+            self.assertIn(token, source)
+
+        for forbidden in ("v-html", "CTRL-"):
+            self.assertNotIn(forbidden, source)

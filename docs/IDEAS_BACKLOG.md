@@ -31,7 +31,7 @@
 | ID | Titolo | Priorità | Corsia | Dipende da | Stato | File probabili |
 |---|---|---|---|---|---|---|
 | `IDEA-17` | **Revisione Tassonomia CVSS verso Rischio Tecnico** | `P2` | `M` | `IDEA-16` | `Inbox` | `cvss_submetrics.json`, `App.vue` |
-| `IDEA-13` | **Modello di Priority a 6 Livelli & Risk SLA Matrix (Req. 20 — 2LoD & L. 90/2024 ACN)** | `P1` | `L` | — | `Analisi` | `engine.py`, `views.py`, `backend/data/priority_sla_matrix.json`, `App.vue` |
+| `IDEA-13` | **Modello di Priority a 6 Livelli & Risk SLA Matrix (Req. 20 — 2LoD & L. 90/2024 ACN)** | `P1` | `L` | — | `In Verifica sul Campo` | `engine.py`, `views.py`, `backend/data/priority_sla_matrix.json`, `App.vue` |
 | `IDEA-14` | **Selettore Scenario Operativo** (Esterno/Destrutturato vs Pentest Strutturato) | `P1` | `M` | `IDEA-13` | `Analisi` | `backend/data/triage_scenarios.json`, `engine.py`, `App.vue` |
 | `IDEA-01` | **Nuovi Output di Rischio**: Impatto Tecnico, Indice di Probabilità e Priority Raffinata | `P1` | `L` | `IDEA-13` | `Analisi` | `engine.py`, `views.py`, `App.vue` |
 | `IDEA-02` | **Schede di Contesto Asset**: System Mapping & Data Mapping | `P1` | `L` | `IDEA-01` | `Inbox` | `context_questions.json`, `engine.py`, `App.vue` |
@@ -92,6 +92,7 @@
 - **Domande aperte prima dello sviluppo**:
   - Nel passaggio da 4 livelli (`P1`–`P4`) a 6 livelli (`Emergency` → `Low`), confermiamo di sostituire del tutto `P1`–`P4` in UI/API/Verbale (mantenendo eventualmente retrocompatibilità nei campi API solo se serve)?
   - Se una notifica ACN (L. 90/2024) riguarda un asset Corporate pubblico non autenticato con impatto CIA critico e *exploited in the wild*, vince naturalmente **Emergency (7 giorni)** (SLA più restrittivo), mentre in tutti gli altri casi confermati ACN impone un floor minimo di **Urgent (15 giorni)** — corretto?
+- **Decisioni PO (29/12/2026)**: P1–P4 sostituiti ovunque (nessun campo legacy); priority = rischio **tecnico** (ITW e Chain solo note informative nel Verbale, nessun double counting); impatto critico = almeno un C/I/A effettivo `H` e (`aggravated_score >= 9.0` oppure esposizione pubblica senza autenticazione, anche con singolo `C:H`/`I:H`/`A:H`); una mitigazione scende sotto Critico solo se porta C/I/A sotto `H`; non immediatamente sfruttabile (`P4 - High`) = `PR:H`, accesso interno ristretto/non esposto con auth, `AC:H`, `UI:R` o `AV:A/L/P`; autenticazione derivata solo da `PR` (self-registration pubblica gestita come aggravante Tab 2 `gen_account_provisioning` → `MPR:N`); software vulnerabile non exploitabile → `P6 - Low`; floor ACN = `P2 - Urgent` (confermato, vale anche su Customer service e con issue non exploitabile; spuntando ACN la UI imposta esposizione Pubblica bloccata e mostra `"ACN segnala solo tematiche su asset esposti"`); asset ibrido/dubbio → `Corporate`; contromisura `CTRL-IP-ALLOWLIST` (`MAV:A`, L3/L4) aggiunta al catalogo (17 contromisure); override 2LoD su qualsiasi livello con motivazione ≥ 20 caratteri.
 - **Criterio di verifica sul campo**: Testare almeno 1 caso reale per ciascuno dei 6 livelli + 1 caso speciale ACN (L. 90/2024) + 1 caso di override 2LoD, verificando che la Priority e lo SLA proposti coincidano con la decisione reale della 2LoD.
 
 ---

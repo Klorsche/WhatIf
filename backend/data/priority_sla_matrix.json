@@ -1,0 +1,109 @@
+{
+  "_meta": {
+    "description": "Matrice di Priority a 6 livelli e Risk SLA (Req. 20 - 2LoD, L. 90/2024 ACN). Single Source of Truth per engine.py: nessun livello/SLA hardcoded nel codice.",
+    "policy": "Rischio TECNICO. Non usa ITW, attack chain o criticità business (competenza di altra funzione aziendale): questi campi sono solo informativi nel Verbale.",
+    "version": "1.0"
+  },
+  "levels": [
+    {
+      "id": "emergency",
+      "rank": 1,
+      "code": "P1",
+      "label": "Emergency",
+      "sla_days": 7,
+      "sla_hours": 168,
+      "sla_text": "7 giorni (168 ore)",
+      "guidance": "Impatto tecnico critico su asset corporate esposto pubblicamente e raggiungibile senza autenticazione: intervento immediato (hotfix o blocco perimetrale) entro 7 giorni."
+    },
+    {
+      "id": "urgent",
+      "rank": 2,
+      "code": "P2",
+      "label": "Urgent",
+      "sla_days": 15,
+      "sla_hours": 360,
+      "sla_text": "15 giorni (360 ore)",
+      "guidance": "Impatto tecnico critico su prodotto/servizio clienti esposto pubblicamente senza autenticazione, oppure notifica ACN (L. 90/2024): remediation entro 15 giorni."
+    },
+    {
+      "id": "critical",
+      "rank": 3,
+      "code": "P3",
+      "label": "Critical",
+      "sla_days": 30,
+      "sla_hours": 720,
+      "sla_text": "30 giorni (720 ore)",
+      "guidance": "Impatto tecnico critico con almeno un fattore mitigante su esposizione o autenticazione (non pubblico, ampia superficie interna, o autenticazione debole): remediation entro 30 giorni."
+    },
+    {
+      "id": "high",
+      "rank": 4,
+      "code": "P4",
+      "label": "High",
+      "sla_days": 90,
+      "sla_hours": 2160,
+      "sla_text": "3 mesi (90 giorni)",
+      "guidance": "Impatto tecnico severo, oppure impatto critico non immediatamente sfruttabile (autenticazione forte, accesso interno ristretto, complessità alta o interazione utente): remediation entro 3 mesi."
+    },
+    {
+      "id": "medium",
+      "rank": 5,
+      "code": "P5",
+      "label": "Medium",
+      "sla_days": 180,
+      "sla_hours": 4320,
+      "sla_text": "6 mesi (180 giorni)",
+      "guidance": "Impatto tecnico moderato (solo componenti Low su C/I/A): remediation ordinaria entro 6 mesi."
+    },
+    {
+      "id": "low",
+      "rank": 6,
+      "code": "P6",
+      "label": "Low",
+      "sla_days": 365,
+      "sla_hours": 8760,
+      "sla_text": "12 mesi (365 giorni)",
+      "guidance": "Impatto tecnico marginale o informativo, oppure non sfruttabile nel contesto attuale: gestione a backlog entro 12 mesi."
+    }
+  ],
+  "rules": {
+    "impact_classes": {
+      "critical_min_score": 9.0,
+      "critical_min_high_pillars": 2,
+      "description": "Critico = almeno 2 pilastri C/I/A effettivi High, oppure almeno 1 High con score pre-mitigazione >= soglia, oppure almeno 1 High su esposizione pubblica senza autenticazione. Una mitigazione scende sotto Critico solo se porta C/I/A sotto High. Severo = 1 High senza condizioni di criticità. Moderato = solo Low. Marginale = tutti None."
+    },
+    "authentication_from_pr": {
+      "N": "none",
+      "L": "weak",
+      "H": "strong"
+    },
+    "exposure_default_from_av": {
+      "N": "public",
+      "A": "restricted_internal",
+      "L": "not_exposed",
+      "P": "not_exposed"
+    },
+    "asset_types": [
+      { "id": "corporate", "label": "Corporate" },
+      { "id": "customer_service", "label": "Prodotto/Servizio Clienti" }
+    ],
+    "asset_type_hint": "In caso di asset ibrido o dubbio tra Corporate e Prodotto/Servizio Clienti, selezionare Corporate (criterio più conservativo).",
+    "exposures": [
+      { "id": "public", "label": "Pubblica (Internet)" },
+      { "id": "wide_internal", "label": "Ampia superficie interna (es. tutti i dipendenti)" },
+      { "id": "restricted_internal", "label": "Interna ristretta" },
+      { "id": "not_exposed", "label": "Non esposta" }
+    ],
+    "critical_impact_matrix": {
+      "public_no_auth": { "corporate": "emergency", "customer_service": "urgent" },
+      "mitigated_default": "critical",
+      "not_immediately_exploitable": "high"
+    },
+    "acn_floor_level": "urgent",
+    "not_exploitable_level": "low",
+    "moderate_level": "medium",
+    "severe_level": "high",
+    "marginal_level": "low",
+    "override_reason_min_chars": 20
+  }
+}

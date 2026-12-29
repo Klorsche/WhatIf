@@ -10,6 +10,24 @@ const vulnerabilities = ref([])
 const countermeasures = ref([])
 const submetricsData = ref(null)
 const technicalQuestionsData = ref(null)
+const priorityMatrix = ref(null)
+
+// State: Priority context (IDEA-13 — Req. 20, rischio tecnico). Esposizione vuota = derivata da AV.
+const defaultPriorityCtx = () => ({
+  asset_type: 'corporate',
+  exposure: '',
+  exploitable: true,
+  acn_notification: false,
+  acn_derogation_approved: false,
+  exploited_in_the_wild: false,
+  chain_present: false,
+  override_level: '',
+  override_reason: ''
+})
+const priorityCtx = ref(defaultPriorityCtx())
+const prevExposureBeforeAcn = ref('')
+const calcError = ref('')
+const overrideReasonMin = computed(() => priorityMatrix.value?.rules?.override_reason_min_chars ?? 20)
 
 // Navigation: Fluid Tabs (No heavy wizard)
 const activeTab = ref(1)
@@ -408,6 +426,7 @@ const fetchInitialData = async () => {
     countermeasures.value = res.data.countermeasures
     submetricsData.value = res.data.cvss_submetrics
     technicalQuestionsData.value = res.data.technical_triage_questions
+    priorityMatrix.value = res.data.priority_matrix || null
     loading.value = false
   } catch (err) {
     console.error('Failed to load initial data:', err)
@@ -467,6 +486,39 @@ const searchVuln = (event) => {
 }
 
 // Deterministic API payload & signature (single source for POST /api/calculate/)
+const sanitizeSingleLine = (val) => String(val || '').replace(/[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim()
+
+const overrideReasonOk = computed(
+  () => sanitizeSingleLine(priorityCtx.value.override_reason).length >= overrideReasonMin.value
+)
+
+const isAcnDowngradeSelected = computed(() => {
+  if (!priorityCtx.value.acn_notification || !priorityCtx.value.override_level) return false
+  const levels = priorityMatrix.value?.levels || []
+  const floorId = priorityMatrix.value?.rules?.acn_floor_level || 'urgent'
+  const floor = levels.find((l) => l.id === floorId)
+  const chosen = levels.find((l) => l.id === priorityCtx.value.override_level)
+  return Boolean(floor && chosen && chosen.rank > floor.rank)
+})
+
+const priorityContextPayload = computed(() => {
+  const c = priorityCtx.value
+  const ctx = {
+    asset_type: c.asset_type,
+    exploitable: c.exploitable,
+    acn_notification: c.acn_notification,
+    acn_derogation_approved: c.acn_notification ? c.acn_derogation_approved : false,
+    exploited_in_the_wild: c.exploited_in_the_wild,
+    chain_present: c.chain_present
+  }
+  if (c.exposure) ctx.exposure = c.exposure
+  const canApplyOverride = c.override_level && overrideReasonOk.value && (!isAcnDowngradeSelected.value || c.acn_derogation_approved)
+  if (canApplyOverride) {
+    ctx.override = { level: c.override_level, reason: sanitizeSingleLine(c.override_reason) }
+  }
+  return ctx
+})
+
 const calculationPayload = computed(() => {
   if (!customVector.value || !selectedVuln.value || typeof selectedVuln.value !== 'object') {
     return null
@@ -483,7 +535,8 @@ const calculationPayload = computed(() => {
     catalog_vector: selectedVuln.value.cvss_vector,
     triage_family: detectedFamily.value,
     active_countermeasures: effectiveActiveCMIds.value,
-    technical_answers: minimalAnswers
+    technical_answers: minimalAnswers,
+    priority_context: priorityContextPayload.value
   }
 })
 
@@ -505,9 +558,13 @@ const calculateRisk = async () => {
   try {
     const res = await axios.post(`${apiBaseUrl}/calculate/`, payload)
     if (reqId === latestCalcRequestId) {
+      calcError.value = ''
       currentRisk.value = res.data
     }
   } catch (e) {
+    if (reqId === latestCalcRequestId) {
+      calcError.value = e?.response?.data?.error || 'Errore durante il calcolo della priority.'
+    }
     console.error('Calculate error:', e)
   }
 }
@@ -532,12 +589,50 @@ const priorityBadgeClasses = (priorityStr) => {
   const p = String(priorityStr || '').trim()
   if (p.startsWith('P1')) return 'bg-red-950/90 text-red-200 border-red-500/80 ring-1 ring-red-500/40'
   if (p.startsWith('P2')) return 'bg-orange-950/90 text-orange-200 border-orange-500/80 ring-1 ring-orange-500/40'
-  if (p.startsWith('P3')) return 'bg-yellow-950/80 text-yellow-200 border-yellow-500/70 ring-1 ring-yellow-500/30'
+  if (p.startsWith('P3')) return 'bg-amber-950/80 text-amber-200 border-amber-500/70 ring-1 ring-amber-500/30'
+  if (p.startsWith('P4')) return 'bg-yellow-950/80 text-yellow-200 border-yellow-500/70 ring-1 ring-yellow-500/30'
+  if (p.startsWith('P5')) return 'bg-sky-950/80 text-sky-200 border-sky-500/70 ring-1 ring-sky-500/30'
   return 'bg-emerald-950/80 text-emerald-200 border-emerald-500/70 ring-1 ring-emerald-500/30'
+}
+
+const EXPOSURE_LABELS = {
+  public: 'Pubblica', wide_internal: 'Ampia superficie interna',
+  restricted_internal: 'Interna ristretta', not_exposed: 'Non esposta'
+}
+const AUTH_LABELS = { none: 'Nessuna', weak: 'Debole', strong: 'Forte' }
+const IMPACT_LABELS = { critical: 'Critico', severe: 'Severo', moderate: 'Moderato', marginal: 'Marginale' }
+
+const priorityDetailLines = (r) => {
+  if (!r || !r.priority_factors) return []
+  const f = r.priority_factors
+  const explSuffix = f.exploitable === false ? ', Non exploitabile nel contesto attuale' : ''
+  const lines = [
+    `Priority Proposta: ${r.priority_proposed?.display} | Priority Finale 2LoD: ${r.priority_final?.display}`,
+    `Fattori Req. 20 (rischio tecnico): Asset ${f.asset_type === 'corporate' ? 'Corporate' : 'Prodotto/Servizio Clienti'}, Esposizione ${EXPOSURE_LABELS[f.exposure] || f.exposure}${f.exposure_defaulted_from_av ? ' (derivata da AV)' : ''}, Autenticazione ${AUTH_LABELS[f.authentication] || f.authentication}, Impatto CIA ${IMPACT_LABELS[f.impact_class] || f.impact_class}${explSuffix}`,
+    ...(r.priority_rationale || []).map((x) => `Motivazione regola: ${x}`)
+  ]
+  if (f.acn_notification) lines.push('Notifica ACN (L. 90/2024): sì' + (f.acn_floor_applied ? ' — floor Urgent applicato' : '') + (f.acn_derogation_applied ? ' — [DEROGA FLOOR NORMATIVO ACN L. 90/2024]' : ''))
+  if (r.priority_override_applied) lines.push(`Override 2LoD — motivazione: ${sanitizeSingleLine(r.priority_override_reason)}`)
+  const info = r.priority_informational || {}
+  if (info.exploited_in_the_wild) lines.push('Nota informativa: sfruttamento in the wild segnalato (non incide sul calcolo tecnico)')
+  if (info.chain_present) lines.push('Nota informativa: attack chain presente (non incide sul calcolo tecnico)')
+  return lines
 }
 
 const contextStatusSummary = (r) => {
   if (!r) return { label: '', badgeClass: 'bg-slate-800 text-slate-300 border-slate-700' }
+  if (r.priority_override_applied) {
+    return {
+      label: 'Override 2LoD',
+      badgeClass: 'bg-purple-950/70 text-purple-200 border-purple-700/80'
+    }
+  }
+  if (r.priority_factors?.acn_floor_applied) {
+    return {
+      label: 'Floor ACN (L. 90/2024)',
+      badgeClass: 'bg-amber-950/70 text-amber-200 border-amber-700/80'
+    }
+  }
   const rounded = Math.round(Number(r.total_delta || 0) * 10) / 10
   if (rounded < 0) {
     return {
@@ -965,7 +1060,8 @@ const avitNotesText = computed(() => {
   return [
     `VALUTAZIONE DI TRIAGE: ${selectedVuln.value.name}${cwePart}`,
     `Dominio / Causa Radice: ${domainPart} | ${rootCausePart}`,
-    `Priorità Risultante: ${r.action_priority}`,
+    `Priorità Risultante: ${r.action_priority} | Risk SLA: ${r.risk_sla?.text || 'N/D'}`,
+    ...priorityDetailLines(r),
     `Guida Operativa Ingegneria: ${r.action_guidance}`,
     baseLine,
     '',
@@ -1063,6 +1159,8 @@ const copyMeetingSummary = () => {
 
   const summary = `### Verbale di Condivisione Vulnerabilità: ${selectedVuln.value.name}
 - **Priorità Risultante**: **${r.action_priority}** _(${contextStatusSummary(r).label})_
+- **Risk SLA**: ${r.risk_sla?.text || 'N/D'}
+${priorityDetailLines(r).map((l) => `- ${l}`).join('\n')}
 - **Guida Operativa Ingegneria**: ${r.action_guidance}
 - **Base CVSS Fastweb (ServiceNow)**: ${baseServiceNowLine}
 - **Dominio / Causa Radice**: ${domainVal} | ${rootCauseVal}${cweLine}
@@ -1124,6 +1222,23 @@ watch(calculationSignature, (newSig) => {
 
 onBeforeUnmount(cancelPendingCalc)
 
+watch(selectedVuln, () => {
+  priorityCtx.value = defaultPriorityCtx()
+  prevExposureBeforeAcn.value = ''
+  calcError.value = ''
+})
+
+// ACN segnala solo tematiche su asset esposti: spuntando ACN l'esposizione diventa Pubblica (e si ripristina alla deselezione)
+watch(() => priorityCtx.value.acn_notification, (isAcn) => {
+  if (isAcn) {
+    prevExposureBeforeAcn.value = priorityCtx.value.exposure
+    priorityCtx.value.exposure = 'public'
+  } else {
+    priorityCtx.value.exposure = prevExposureBeforeAcn.value
+    priorityCtx.value.acn_derogation_approved = false
+  }
+})
+
 onMounted(() => {
   fetchInitialData()
 })
@@ -1163,12 +1278,17 @@ onMounted(() => {
                   {{ contextStatusSummary(currentRisk).label }}
                 </span>
               </div>
-              <span
-                class="text-xs sm:text-sm font-black px-2.5 py-0.5 rounded-lg border whitespace-nowrap"
-                :class="priorityBadgeClasses(currentRisk.action_priority)"
-              >
-                {{ currentRisk.action_priority }}
-              </span>
+              <div class="flex items-center gap-2">
+                <span
+                  class="text-xs sm:text-sm font-black px-2.5 py-0.5 rounded-lg border whitespace-nowrap"
+                  :class="priorityBadgeClasses(currentRisk.action_priority)"
+                >
+                  {{ currentRisk.action_priority }}
+                </span>
+                <span v-if="currentRisk.risk_sla?.text" class="text-[10px] font-semibold text-slate-300 whitespace-nowrap">
+                  SLA: {{ currentRisk.risk_sla.text }}
+                </span>
+              </div>
             </div>
 
             <!-- Alongside: Base CVSS (ServiceNow) -->
@@ -2041,6 +2161,74 @@ onMounted(() => {
                   <span class="text-[10px] text-slate-400 text-center lg:text-right">
                     Pronte per il campo Note di ServiceNow (AVIT)
                   </span>
+                </div>
+              </div>
+
+              <!-- Priority Req. 20: contesto, SLA e Override 2LoD -->
+              <div class="p-4 bg-slate-950/80 border border-slate-800 rounded-2xl space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="text-xs font-bold text-slate-200">Priority & Risk SLA (Req. 20 — rischio tecnico)</div>
+                  <div class="text-[11px] text-slate-300">
+                    Proposta: <b>{{ currentRisk.priority_proposed?.display }}</b>
+                    · SLA: <b>{{ currentRisk.risk_sla?.text }}</b>
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[11px]">
+                  <label class="flex flex-col gap-1 text-slate-400">Tipo asset
+                    <select v-model="priorityCtx.asset_type" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100">
+                      <option v-for="a in priorityMatrix?.rules?.asset_types || []" :key="a.id" :value="a.id">{{ a.label }}</option>
+                    </select>
+                    <span v-if="priorityMatrix?.rules?.asset_type_hint" class="text-[10px] text-slate-500 leading-tight">{{ priorityMatrix.rules.asset_type_hint }}</span>
+                  </label>
+                  <label class="flex flex-col gap-1 text-slate-400">Esposizione
+                    <select v-model="priorityCtx.exposure" :disabled="priorityCtx.acn_notification" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100 disabled:opacity-60">
+                      <option value="">Automatica (da AV)</option>
+                      <option v-for="e in priorityMatrix?.rules?.exposures || []" :key="e.id" :value="e.id">{{ e.label }}</option>
+                    </select>
+                  </label>
+                  <label class="flex flex-col gap-1 text-slate-300 mt-4">
+                    <span class="flex items-center gap-2"><input type="checkbox" v-model="priorityCtx.exploitable" /> Sfruttabile nel contesto attuale</span>
+                    <span v-if="!priorityCtx.exploitable" class="text-[10px] text-amber-300">Non exploitabile → P6 - Low (salvo notifica ACN)</span>
+                  </label>
+                  <label class="flex items-center gap-2 text-slate-300 mt-4">
+                    <input type="checkbox" v-model="priorityCtx.acn_notification" /> Notifica ACN (L. 90/2024)
+                    <span v-if="priorityCtx.acn_notification" class="text-amber-300">ACN segnala solo tematiche su asset esposti</span>
+                  </label>
+                  <label class="flex items-center gap-2 text-slate-400">
+                    <input type="checkbox" v-model="priorityCtx.exploited_in_the_wild" /> ITW (solo nota, non incide)
+                  </label>
+                  <label class="flex items-center gap-2 text-slate-400">
+                    <input type="checkbox" v-model="priorityCtx.chain_present" /> Chain presente (solo nota, non incide)
+                  </label>
+                </div>
+                <ul class="text-[11px] text-slate-400 list-disc pl-4 space-y-0.5">
+                  <li v-for="(line, i) in currentRisk.priority_rationale || []" :key="i">{{ line }}</li>
+                </ul>
+                <div v-if="calcError" class="p-2.5 bg-red-950/80 border border-red-700/80 rounded-lg text-[11px] text-red-200">
+                  {{ calcError }}
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px] border-t border-slate-800 pt-3">
+                  <label class="flex flex-col gap-1 text-slate-400">Override 2LoD (Priority finale)
+                    <select v-model="priorityCtx.override_level" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100">
+                      <option value="">Conferma proposta</option>
+                      <option v-for="l in priorityMatrix?.levels || []" :key="l.id" :value="l.id">{{ l.code }} - {{ l.label }} ({{ l.sla_text }})</option>
+                    </select>
+                  </label>
+                  <label class="flex flex-col gap-1 text-slate-400 sm:col-span-2">
+                    <span class="flex items-center justify-between">
+                      <span>Motivazione (obbligatoria, min. {{ overrideReasonMin }} caratteri, tracciata nel Verbale)</span>
+                      <span :class="overrideReasonOk ? 'text-emerald-400' : 'text-slate-500'">{{ sanitizeSingleLine(priorityCtx.override_reason).length }} / {{ overrideReasonMin }}</span>
+                    </span>
+                    <textarea v-model="priorityCtx.override_reason" rows="2" maxlength="1000" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100"></textarea>
+                    <span v-if="priorityCtx.override_level && !overrideReasonOk" class="text-amber-300">L'override non è applicato finché la motivazione non è sufficiente.</span>
+                  </label>
+                </div>
+                <div v-if="isAcnDowngradeSelected" class="p-3 bg-red-950/70 border border-red-700/80 rounded-xl text-[11px] text-red-200 space-y-1.5">
+                  <div class="font-bold">ATTENZIONE — Floor normativo ACN (L. 90/2024): SLA massimo 15 giorni (P2 - Urgent).</div>
+                  <label class="flex items-center gap-2 text-red-100 cursor-pointer">
+                    <input type="checkbox" v-model="priorityCtx.acn_derogation_approved" />
+                    <span>Deroga formale ACN approvata (verrà tracciata come [DEROGA FLOOR NORMATIVO ACN L. 90/2024] nel Verbale)</span>
+                  </label>
                 </div>
               </div>
 

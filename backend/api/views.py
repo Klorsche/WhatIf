@@ -12,6 +12,7 @@ from .engine import (
     enrich_triage_questions_for_api,
     is_valid_cvss3_vector,
     load_cvss_submetrics,
+    load_priority_matrix,
     load_triage_families,
 )
 
@@ -55,6 +56,7 @@ def get_data(request):
         "cvss_submetrics": submetrics,
         "context_questions": questions,
         "technical_triage_questions": enriched_tech_questions,
+        "priority_matrix": load_priority_matrix(),
     })
 
 
@@ -85,6 +87,7 @@ def calculate_risk(request):
         technical_answers = data.get("context_answers")
     catalog_vector = data.get("catalog_vector", None)
     triage_family = data.get("triage_family", None)
+    priority_context = data.get("priority_context", None)
 
     if not vector:
         return Response({"error": "Missing cvss_vector"}, status=400)
@@ -130,12 +133,22 @@ def calculate_risk(request):
         if triage_family and triage_family not in load_triage_families():
             return Response({"error": "Invalid triage_family"}, status=400)
 
+    if priority_context is not None:
+        if not isinstance(priority_context, dict):
+            return Response({"error": "priority_context must be an object"}, status=400)
+        if len(priority_context) > 16:
+            return Response(
+                {"error": "priority_context exceeds maximum allowed entries (16)"},
+                status=400,
+            )
+
     result = calculate_real_risk(
         vector,
         active_cms,
         technical_answers,
         catalog_vector_str=catalog_vector,
         triage_family=triage_family or None,
+        priority_context=priority_context,
     )
     if "error" in result:
         return Response(result, status=400)
