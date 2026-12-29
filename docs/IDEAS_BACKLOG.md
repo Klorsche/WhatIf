@@ -31,7 +31,6 @@
 | ID | Titolo | Priorità | Corsia | Dipende da | Stato | File probabili |
 |---|---|---|---|---|---|---|
 | `IDEA-17` | **Revisione Tassonomia CVSS verso Rischio Tecnico** | `P2` | `M` | `IDEA-16` | `Inbox` | `cvss_submetrics.json`, `App.vue` |
-| `IDEA-13` | **Modello di Priority a 6 Livelli & Risk SLA Matrix (Req. 20 — 2LoD & L. 90/2024 ACN)** | `P1` | `L` | — | `In Verifica sul Campo` | `engine.py`, `views.py`, `backend/data/priority_sla_matrix.json`, `App.vue` |
 | `IDEA-14` | **Selettore Scenario Operativo** (Esterno/Destrutturato vs Pentest Strutturato) | `P1` | `M` | `IDEA-13` | `Analisi` | `backend/data/triage_scenarios.json`, `engine.py`, `App.vue` |
 | `IDEA-01` | **Nuovi Output di Rischio**: Impatto Tecnico, Indice di Probabilità e Priority Raffinata | `P1` | `L` | `IDEA-13` | `Analisi` | `engine.py`, `views.py`, `App.vue` |
 | `IDEA-02` | **Schede di Contesto Asset**: System Mapping & Data Mapping | `P1` | `L` | `IDEA-01` | `Inbox` | `context_questions.json`, `engine.py`, `App.vue` |
@@ -46,9 +45,8 @@
 |---|---|---|---|---|---|---|
 | `IDEA-09` | **Espansione Famiglie Domande Triage (Tab 2)**: CSRF, IDOR, RCE, TLS, Secrets | `P2` | `S` | — | `Inbox` | `backend/data/technical_triage_questions.json`, `tests.py` |
 | `IDEA-11` | **Refactor Modulare di `App.vue`** (componenti separati per Tab) | `P2` | `M` | — | `Pronta` | `frontend/src/App.vue`, `frontend/src/components/*` |
-| `IDEA-12` | **Hardening Pre-Produzione `settings.py`** (env var per `DEBUG`, `SECRET_KEY`, `CORS`) | `P3` | `S` | — | `In Verifica sul Campo` | `backend/config/settings.py`, `docker-compose.yml` |
 
-*(Idee già `Validata`: `IDEA-07`, `IDEA-08`, `IDEA-10`, `IDEA-15`, `IDEA-16`, `IDEA-18` → archiviate in [`docs/archive/IDEAS_DONE.md`](./archive/IDEAS_DONE.md).)*
+*(Idee già `Validata`: `IDEA-07`, `IDEA-08`, `IDEA-10`, `IDEA-12`, `IDEA-13`, `IDEA-15`, `IDEA-16`, `IDEA-18` → archiviate in [`docs/archive/IDEAS_DONE.md`](./archive/IDEAS_DONE.md).)*
 
 ---
 
@@ -58,42 +56,6 @@
 - **Origine**: Indicazione Product Owner (28/12/2026) durante la definizione di `IDEA-16`.
 - **Obiettivo**: Evolvere la tassonomia CVSS Fastweb (a partire in particolare dalla metrica **Confidenzialità**, che oggi usa classi di dato/business come *Public*, *Internal*, *Standard PII*, *Special PII*, *Critical/Highly Sensitive*) verso un modello più **puramente tecnico** e disaccoppiato dalla valutazione di business (lasciando la componente business/privacy al **Data Mapping** di `IDEA-02` e alla matrice di Priority 2LoD di `IDEA-13`).
 - **Impatto architetturale**: Essendo `cvss_submetrics.json` 100% data-driven, la futura revisione potrà essere introdotta senza toccare la logica del motore, mantenendo gli alias storici ServiceNow per la retrocompatibilità degli import.
-
----
-
-### `IDEA-13` — Modello di Priority a 6 Livelli & Risk SLA Matrix (Req. 20 — 2LoD)
-- **Origine**: Requisito di processo aziendale **`Req. 20 — Prioritization Criteria and Risk SLA Matrix`** (validazione Second Line of Defence — 2LoD).
-- **Obiettivo**: Sostituire l'attuale scala generica a 4 fasce (`P1`–`P4`) con la **matrice ufficiale a 6 livelli e relativi Risk SLA**, guidata dai 6 fattori obbligatori di Req. 20 e dal supporto esplicito al **2LoD Professional Judgment** (conferma o override motivato dall'analista).
-
-#### I 6 Fattori di Valutazione Obbligatori (`Req. 20`)
-| # | Fattore | Mappatura nel Tool |
-|---|---|---|
-| **I** | **Exposure level** | Perimetro asset: Corporate pubblico, Prodotto/Servizio clienti pubblico, Rete interna/ampia superficie interna, Non esposto (`AV`/`MAV` + `System Mapping`). |
-| **II** | **Required authentication** | Nessuna autenticazione vs autenticazione debole (single-factor, self-registration, account facilmente ottenibili) vs autenticazione forte/MFA/privilegi elevati (`PR`/`MPR` + `CTRL-MFA`). |
-| **III** | **Potential impact on CIA triad** | Impatto su Confidenzialità, Integrità e Disponibilità (`C/I/A`, `MC/MI/MA`, `Scope` + `Data Mapping`). |
-| **IV** | **External knowledge & Threat Intel** | Sfruttamento attivo *in the wild* (feed Threat Intelligence / KEV), PoC pubblici, e **Caso Speciale Notifica ACN (Legge n. 90/2024)**. |
-| **V** | **Exploitable attack chain** | Presenza di 1+ security issue concatenabili in una chain (`IDEA-06`). |
-| **VI** | **Analyst's professional judgment (2LoD)** | Validazione finale o override della Priority da parte della 2LoD con **motivazione obbligatoria tracciata nel Verbale**. |
-
-#### Risk SLA Matrix Ufficiale (6 Livelli)
-| Priority Level | Risk SLA | Criteri Operativi (Req. 20) |
-|---|---|---|
-| **Emergency** | **7 giorni** (`168 ore`) | Vulnerabilità applicative/infrastrutturali confermate su **asset corporate esposto pubblicamente**, **attivamente sfruttate in the wild**, **senza autenticazione richiesta** e con **impatto critico sulla triade CIA** (es. compromissione completa del sistema, esfiltrazione massiva di dati sensibili, interruzione prolungata di servizi chiave). |
-| **Urgent** | **15 giorni** (`360 ore`) | • Vulnerabilità confermate **attivamente sfruttate in the wild** secondo feed Threat Intelligence.<br>• Vulnerabilità di tipo *Emergency* su asset esposti pubblicamente che **non impattano direttamente sistemi corporate**, ma impattano **Prodotti e Servizi offerti alla Customer base**.<br>• **Caso Speciale (Legge n. 90/2024)**: tutte le **notifiche di sicurezza emesse da ACN** (Agenzia per la Cybersicurezza Nazionale) con vulnerabilità confermata devono rispettare questo SLA di 15 giorni. |
-| **Critical** | **30 giorni** (`720 ore`) | Vulnerabilità con lo stesso **impatto critico sulla triade CIA** del livello *Emergency*, ma con **almeno un fattore mitigante** che riduce probabilità o facilità di sfruttamento. Casi tipici:<br>• *Non esposta pubblicamente* (senza auth ma sfruttabile solo da rete corporate o utente interno);<br>• *Ampia superficie interna* (sfruttabile subito da un ampio gruppo di utenti, es. tutti i dipendenti);<br>• *Esposta pubblicamente ma autenticata* con protezione debole (es. single-factor, self-registration, account facilmente ottenibili). |
-| **High** | **3 mesi** (`90 giorni`) | Vulnerabilità sfruttabili solo da attaccante interno o autenticato (locale o di rete), oppure non immediatamente sfruttabili ma con **impatto severo sulla triade CIA**. Include anche vulnerabilità che richiedono **interazione utente** (es. phishing riuscito) con compromissione significativa. |
-| **Medium** | **6 mesi** (`180 giorni`) | Vulnerabilità sfruttabili solo in **condizioni specifiche e complesse**, oppure debolmente sfruttabili con **alti privilegi/autenticazione**, o che degradano solo leggermente la security posture (spesso misconfiguration non esposte). |
-| **Low** | **12 mesi** (`365 giorni`) | Vulnerabilità con impatto **marginale o informativo** (es. hardening o vulnerabilità non sfruttabili nel contesto operativo attuale). |
-
-- **Impatto architetturale nel tool**:
-  - Definire la matrice 6 livelli + SLA in un file data-driven (es. `backend/data/priority_sla_matrix.json`), mai hardcoded.
-  - Gestire in input/UI i segnali chiave di Req. 20: *Tipo Asset* (`Corporate` vs `Customer Product/Service`), *Esposizione*, *Forza Autenticazione*, *Confirmed Vulnerability*, *Actively Exploited in the Wild*, *Notifica ACN (L. 90/2024)*, *Chain presente*, e *2LoD Override + Motivazione*.
-  - Riportare nel Verbale Markdown: **Priority Proposta**, **Priority Finale 2LoD**, **Risk SLA (giorni/ore)**, **Fattori Req. 20 applicati** (incluso eventuale flag ACN L. 90/2024) e motivazione dell'analista.
-- **Domande aperte prima dello sviluppo**:
-  - Nel passaggio da 4 livelli (`P1`–`P4`) a 6 livelli (`Emergency` → `Low`), confermiamo di sostituire del tutto `P1`–`P4` in UI/API/Verbale (mantenendo eventualmente retrocompatibilità nei campi API solo se serve)?
-  - Se una notifica ACN (L. 90/2024) riguarda un asset Corporate pubblico non autenticato con impatto CIA critico e *exploited in the wild*, vince naturalmente **Emergency (7 giorni)** (SLA più restrittivo), mentre in tutti gli altri casi confermati ACN impone un floor minimo di **Urgent (15 giorni)** — corretto?
-- **Decisioni PO (29/12/2026)**: P1–P4 sostituiti ovunque (nessun campo legacy); priority = rischio **tecnico** (ITW e Chain solo note informative nel Verbale, nessun double counting); impatto critico = almeno un C/I/A effettivo `H` e (`aggravated_score >= 9.0` oppure esposizione pubblica senza autenticazione, anche con singolo `C:H`/`I:H`/`A:H`); una mitigazione scende sotto Critico solo se porta C/I/A sotto `H`; non immediatamente sfruttabile (`P4 - High`) = `PR:H`, accesso interno ristretto/non esposto con auth, `AC:H`, `UI:R` o `AV:A/L/P`; autenticazione derivata solo da `PR` (self-registration pubblica gestita come aggravante Tab 2 `gen_account_provisioning` → `MPR:N`); software vulnerabile non exploitabile → `P6 - Low`; floor ACN = `P2 - Urgent` (confermato, vale anche su Customer service e con issue non exploitabile; spuntando ACN la UI imposta esposizione Pubblica bloccata e mostra `"ACN segnala solo tematiche su asset esposti"`); asset ibrido/dubbio → `Corporate`; contromisura `CTRL-IP-ALLOWLIST` (`MAV:A`, L3/L4) aggiunta al catalogo (17 contromisure); override 2LoD su qualsiasi livello con motivazione ≥ 20 caratteri.
-- **Criterio di verifica sul campo**: Testare almeno 1 caso reale per ciascuno dei 6 livelli + 1 caso speciale ACN (L. 90/2024) + 1 caso di override 2LoD, verificando che la Priority e lo SLA proposti coincidano con la decisione reale della 2LoD.
 
 ---
 
@@ -204,7 +166,6 @@
 
 - **`IDEA-09` — Espansione Famiglie Tab 2**: aggiungere famiglie dedicate in `technical_triage_questions.json` per *CSRF / Session Cookies*, *IDOR / Broken Access Control*, *Command Injection / RCE*, *TLS & Cryptography* e *Secrets / Data Storage*.
 - **`IDEA-11` — Refactor Modulare `App.vue`**: spezzare il componente monolitico in componenti per Tab + composable condiviso prima di introdurre nuove schermate (System/Data Mapping, Import Excel, Kick-off, Attack Chains).
-- **`IDEA-12` — Hardening Pre-Produzione `settings.py`**: leggere `DEBUG`, `SECRET_KEY`, `ALLOWED_HOSTS` e `CORS_ALLOWED_ORIGINS` da variabili d'ambiente con default sicuri per sviluppo locale.
 
 ---
 

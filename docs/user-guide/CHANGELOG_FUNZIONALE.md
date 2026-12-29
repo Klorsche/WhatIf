@@ -4,7 +4,7 @@
 
 ---
 
-## `IDEA-12` — Hardening Pre-Produzione Configurazione Backend *(In Verifica sul Campo)*
+## `IDEA-12` — Hardening Pre-Produzione Configurazione Backend *(Validata)*
 
 - **`DEBUG`, `SECRET_KEY`, `ALLOWED_HOSTS` e `CORS_ALLOWED_ORIGINS`** ora sono letti da variabili d'ambiente in `docker-compose.yml` con default sicuri (`DEBUG=False`, nessun wildcard `*` su host o CORS).
 

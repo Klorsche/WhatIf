@@ -12,6 +12,8 @@
 | `IDEA-07` | **Bonifica Catalogo Vulnerabilità**: recupero record Cloud e vettori senza prefisso `CVSS:3.0/` + Round-Trip ServiceNow | `P1` | `Validata` |
 | `IDEA-08` | **Tracciabilità Completa nel Verbale**: vettore catalogo originario + sotto-label CVSS scelte in Tab 1 | `P2` | `Validata` |
 | `IDEA-10` | **Ricerca CWE-xxx in Tab 1 & Debounce/Consolidamento Chiamate `/api/calculate/`** | `P2` | `Validata` |
+| `IDEA-12` | **Hardening Pre-Produzione `settings.py`** (env var per `DEBUG`, `SECRET_KEY`, `ALLOWED_HOSTS`, `CORS`) | `P3` | `Validata` |
+| `IDEA-13` | **Modello di Priority a 6 Livelli & Risk SLA Matrix (Req. 20 — 2LoD & L. 90/2024 ACN)** + `CTRL-IP-ALLOWLIST` | `P1` | `Validata` |
 | `IDEA-15` | **Tab 2 Attivo ↔ Tab 3**: auto-attivazione contromisure da Mitiganti, Aggravanti real-time su score/delta & Reset risposte | `P1` | `Validata` |
 | `IDEA-16` | **CVSS Fastweb (Label Custom Aziendali)**: mappatura 1:1 su CVSS 3.1, allineamento ServiceNow & link a mitiganti/aggravanti | `P1` | `Validata` |
 | `IDEA-18` | **UI Priority-First, Linguaggio Parlante PM & Note AVIT**: rimozione sigle Environmental in primo piano, associazione 1:1 Esempi→Label Fastweb, allineamento VPN Corporate (`AV:A`) | `P1` | `Validata` |
@@ -61,7 +63,24 @@
 
 ---
 
-### Quick Wins Validati (`IDEA-07`, `IDEA-08`, `IDEA-10`)
+### Quick Wins Validati (`IDEA-07`, `IDEA-08`, `IDEA-10`, `IDEA-12`)
 - **`IDEA-07` — Bonifica Catalogo Vulnerabilità**: recupero record con `domain: "Cloud"` e vettori privi del prefisso `CVSS:3.0/`, fix mojibake UTF-8 e Round-Trip ServiceNow.
 - **`IDEA-08` — Tracciabilità Sotto-Label nel Verbale**: inclusione nel Markdown copiato del vettore originale di catalogo e delle modifiche alle metriche base con sotto-label operative.
 - **`IDEA-10` — Ricerca CWE & Debounce API**: ricerca per `CWE-xxx` in Tab 1 e consolidamento watcher `App.vue` con debounce su `/api/calculate/`.
+- **`IDEA-12` — Hardening Pre-Produzione `settings.py`** *(commit `2bc79ec`, 29/12/2026)*: `DEBUG`, `SECRET_KEY`, `ALLOWED_HOSTS` e `CORS_ALLOWED_ORIGINS` spostati su variabili d'ambiente in `backend/config/settings.py` e `docker-compose.yml` con default sicuri (`DEBUG=False`, nessun wildcard `*`, test `TC-SEC-03`).
+
+---
+
+### `IDEA-13` — Modello di Priority a 6 Livelli & Risk SLA Matrix (Req. 20 — 2LoD & L. 90/2024 ACN) + `CTRL-IP-ALLOWLIST`
+- **Commit / Verifica**: `261eec5` (29/12/2026) — Gate indipendente `08-security-architect` superato (`VALIDATO CON OSSERVAZIONI`), 70/70 test (`TC-PRI-01`..`TC-PRI-26`), build Vite verde e smoke test E2E nel browser superato.
+- **Cosa è stato realizzato**:
+  1. **Matrice data-driven a 6 livelli & Risk SLA** (`backend/data/priority_sla_matrix.json`, nessun livello/SLA hardcoded): `P1 - Emergency` (7 gg), `P2 - Urgent` (15 gg), `P3 - Critical` (30 gg), `P4 - High` (3 mesi), `P5 - Medium` (6 mesi), `P6 - Low` (12 mesi), in sostituzione totale di `P1`–`P4` su API, UI, Note AVIT e Verbale.
+  2. **Rischio puramente tecnico**: ITW e Attack Chain sono tracciati solo come note informative nel Verbale senza alterare la Priority (nessun double counting).
+  3. **Regole calibrate con Security Architect & PO**:
+     - Impatto Critico = ≥2 pilastri C/I/A `H`, oppure ≥1 `H` con severità pre-mitigazione ≥ 9.0, oppure ≥1 `H` su asset pubblico senza autenticazione; le mitigazioni scendono sotto Critico solo se portano C/I/A sotto `H`.
+     - Controlli compensativi L7 (`MAC:H`, es. WAF/API-GW/Reverse Proxy) mitigano al massimo fino a `P3 - Critical` (30 gg), mai `P4 - High`; `CTRL-MFA` (`priority_requires_authenticated_base: true`) non abbassa mai endpoint `PR:N`.
+     - Non immediatamente sfruttabile (`P4 - High`) = `PR:H`, `AC:H` intrinseco, `UI:R`, `not_exposed`, `AV:L/P`, o `restricted_internal` con auth/`AV:A`. Su `wide_internal` con `AV:A` e `PR:N` resta `P3 - Critical`.
+     - Autenticazione derivata da `PR`; **Self-Registration Pubblica** gestita come aggravante in Tab 2 (`gen_account_provisioning` → `MPR:N`).
+     - Asset ibrido/dubbio → `Corporate` (helper data-driven in UI); software vulnerabile non exploitabile → `P6 - Low`.
+  4. **Compliance ACN (L. 90/2024) & Override 2LoD**: floor `P2 - Urgent` (Emergency vince se applicabile), lock server-side e UI su esposizione `Pubblica` con avviso `"ACN segnala solo tematiche su asset esposti"`, downgrade sotto `P2` bloccato salvo spunta esplicita **Deroga formale ACN approvata** (`[DEROGA FLOOR NORMATIVO ACN L. 90/2024]` nel Verbale); Override 2LoD su qualsiasi livello con motivazione obbligatoria ≥ 20 caratteri sanitizzata.
+  5. **Nuova Contromisura `CTRL-IP-ALLOWLIST`** (`MAV:A`, L3/L4 su IP sorgente reale, catalogo a **17 contromisure**): ortogonale a VPN (`AV:A`) e controlli L7, conservativa (`9.8 → 8.8`).
