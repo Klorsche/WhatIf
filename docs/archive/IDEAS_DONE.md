@@ -1,0 +1,67 @@
+# What If Triage Copilot — Archivio Idee Validate
+
+> Questo file conserva lo storico completo delle `IDEA-XX` in stato **`Validata`** spostate da [`docs/IDEAS_BACKLOG.md`](../IDEAS_BACKLOG.md) per mantenere snello il backlog attivo (risparmio token in lettura).
+> **Non leggere questo file** durante il normale sviluppo, salvo necessità storiche esplicite.
+
+---
+
+## Indice Idee Validate
+
+| ID | Titolo | Priorità | Stato |
+|---|---|---|---|
+| `IDEA-07` | **Bonifica Catalogo Vulnerabilità**: recupero record Cloud e vettori senza prefisso `CVSS:3.0/` + Round-Trip ServiceNow | `P1` | `Validata` |
+| `IDEA-08` | **Tracciabilità Completa nel Verbale**: vettore catalogo originario + sotto-label CVSS scelte in Tab 1 | `P2` | `Validata` |
+| `IDEA-10` | **Ricerca CWE-xxx in Tab 1 & Debounce/Consolidamento Chiamate `/api/calculate/`** | `P2` | `Validata` |
+| `IDEA-15` | **Tab 2 Attivo ↔ Tab 3**: auto-attivazione contromisure da Mitiganti, Aggravanti real-time su score/delta & Reset risposte | `P1` | `Validata` |
+| `IDEA-16` | **CVSS Fastweb (Label Custom Aziendali)**: mappatura 1:1 su CVSS 3.1, allineamento ServiceNow & link a mitiganti/aggravanti | `P1` | `Validata` |
+| `IDEA-18` | **UI Priority-First, Linguaggio Parlante PM & Note AVIT**: rimozione sigle Environmental in primo piano, associazione 1:1 Esempi→Label Fastweb, allineamento VPN Corporate (`AV:A`) | `P1` | `Validata` |
+
+---
+
+## Schede Storiche Complete
+
+### `IDEA-15` — Tab 2 Attivo ↔ Tab 3: Auto-Attivazione Contromisure, Aggravanti Real-Time & Reset Risposte
+- **Origine**: Feedback sul campo del Product Owner (25/12/2026) durante il test live di `IDEA-08`.
+- **Obiettivo**: Rendere le risposte del **Tab 2 (`Domande Triage Ingegneria`)** pienamente operative e bidirezionali sul calcolo del rischio in tempo reale:
+  1. **Reset / Deselezione singola risposta (Tab 2)**: cliccando nuovamente sull'opzione già selezionata (toggle) o su un pulsante *"Azzera risposta"*, l'utente può rimuovere una risposta selezionata per errore (ripristinando immediatamente lo stato precedente di contromisure e punteggio).
+  2. **Auto-attivazione / auto-disattivazione contromisure (Mitiganti Tab 2 → Tab 3)**: ogni opzione `Mitigante` in `backend/data/technical_triage_questions.json` può dichiarare in modo data-driven le contromisure collegate (es. `linked_countermeasures: ["CTRL-MFA"]`). Quando selezionata, abilita automaticamente la contromisura in Tab 3 (con chiara tracciabilità `"Attivata da Tab 2"`); quando deselezionata o sostituita, la disattiva automaticamente **senza** interferire con contromisure accese manualmente in Tab 3.
+  3. **Impatto real-time delle Aggravanti (Tab 2 → Score & Delta)**: le opzioni `Aggravante` possono dichiarare in modo data-driven modificatori aggravanti (validati da `01-cyber-functional-analyst` e stress-testati da `08-security-architect`) che aggiornano in tempo reale il punteggio contestualizzato e il Delta (con segno `+` e colore rosso quando aggravano il rischio), preservando la regola aurea che le *contromisure difensive* non peggiorino mai lo score.
+- **Criterio di verifica sul campo**:
+  - Su `No Method to Change Password`, selezionare in Tab 2 *"MFA Obbligatorio su tutti gli utenti"* → `CTRL-MFA` si accende automaticamente in Tab 3 e lo score scende subito `5.3 → 3.7` (Delta `-1.6`); deselezionando la risposta in Tab 2, `CTRL-MFA` si spegne e lo score torna a `5.3` (`Delta 0.0`).
+  - Selezionando un'opzione `Aggravante` in Tab 2 (es. *Sessione in LocalStorage senza HttpOnly* o *IMDSv1 Abilitato*), lo score contestualizzato e il Delta si aggiornano immediatamente verso l'alto riflettendo il rischio reale.
+
+---
+
+### `IDEA-16` — CVSS Fastweb (Tassonomia Custom Aziendale mappata su CVSS 3.1 & ServiceNow)
+- **Origine**: Richiesta Product Owner (25/12/2026) — allineare la declinazione operativa del CVSS alle **label di contesto customizzate Fastweb** realmente usate su ServiceNow da pentester e analisti (CVSS Base v3.1 arricchito con label "quasi-environmental").
+- **Tassonomia Ufficiale CVSS Fastweb (ServiceNow → CVSS v3.1 Base)**:
+  - **Attack Vector (`AV`)**: `Internet` (`N`), `Internet - Fastweb` (`N`), `Office` (`N`), `DataCenter` (`A`), `VPN` (`A`), `Subnet` (`A`), `Local` (`L`), `Physical` (`P`)
+  - **Attack Complexity (`AC`)**: `Minimal` (`L`), `Very Low` (`L`), `Low` (`L`), `High` (`H`), `Very High` (`H`)
+  - **Privileges Required (`PR`)**: `None` (`N`), `Minimal –Guest` (`L`), `Standard User` (`L`), `Elevated` (`H`), `System` (`H`)
+  - **User Interaction (`UI`)**: `None` (`N`), `Social Engineering` (`R`), `Active` (`R`)
+  - **Scope (`S`)**: `Unchanged` (`U`), `Credential of other system` (`U`), `Application to Infrastructure` (`C`), `Other` (`C`)
+  - **Vuln Confidentiality (`C`)**: `None` (`N`), `Public` (`N`), `Internal` (`L`), `Confidential/ Personal/Standard PII` (`H`), `Special PII` (`H`), `Critical/Highly Sensitive` (`H`)
+  - **Vuln Integrity (`I`)**: `None` (`N`), `Minor/Cosmetic` (`L`), `Operational/Configuration` (`H`), `Data Corruption` (`H`), `Manipulation` (`H`), `Systemic/Critical` (`H`)
+  - **Vuln Availability (`A`)**: `None` (`N`), `Minimal/Transient` (`L`), `Minor/Degraded` (`L`), `Significant/Dirupted` (`H`), `Critical/Catastrophic` (`H`)
+- **Decisioni confermate dal Product Owner (28/12/2026)**:
+  1. `AV`: confermata la label esatta ServiceNow **`Internet - Fastweb`** → `Network` (`N`).
+  2. **Tassonomia primaria + Esempi operativi conservati**: il **CVSS Fastweb** diventa la tassonomia primaria selezionabile in Tab 1 (allineata 1:1 a ServiceNow/Excel con alias esatti inclusi `Minimal –Guest` e `Significant/Dirupted`); le vecchie sotto-label descrittive restano consultabili a video come **esempi operativi di riferimento**.
+  3. **Opzione A (Suggerimenti senza automatismi nascosti)**: le label Fastweb in `1. Profilazione & CVSS` generano **spunti di verifica e badge** nei tab successivi usando sempre i **veri titoli dei Tab** e la dicitura pulita **`Mitigazione o aggravante già considerata in 1. Profilazione & CVSS`**.
+
+---
+
+### `IDEA-18` — UI Priority-First, Linguaggio Parlante PM & Note AVIT (Rimozione Sigle Environmental in Primo Piano)
+- **Origine**: Feedback sul campo del Product Owner (28/12/2026) durante la verifica live di `IDEA-16`.
+- **Obiettivo**:
+  1. **Gerarchia Priority-First & Note pronte per AVIT ServiceNow**: mettere in primo piano la Priorità risultante e le giustificazioni parlanti pronte per le note AVIT su ServiceNow.
+  2. **Dettaglio Audit in secondo piano**: mantenere CVSS Contextualized, delta e vettore tecnico in area secondaria/discreta.
+  3. **Effetto parlante sul contesto**: sostituire le sigle criptiche `MAV/MAC/MPR/MC/MI/MA/MS/CR` con label parlanti (verso mitigante/aggravante e voci del Base Score impattate).
+  4. **Associazione 1:1 degli Esempi Operativi alle singole label Fastweb**: collegare ciascuno dei 39 esempi storici alla label Fastweb più pertinente.
+  5. **Allineamento policy VPN Corporate (`AV:A`)**: allineata `domain_note` di `VPN` alla policy aziendale Fastweb.
+
+---
+
+### Quick Wins Validati (`IDEA-07`, `IDEA-08`, `IDEA-10`)
+- **`IDEA-07` — Bonifica Catalogo Vulnerabilità**: recupero record con `domain: "Cloud"` e vettori privi del prefisso `CVSS:3.0/`, fix mojibake UTF-8 e Round-Trip ServiceNow.
+- **`IDEA-08` — Tracciabilità Sotto-Label nel Verbale**: inclusione nel Markdown copiato del vettore originale di catalogo e delle modifiche alle metriche base con sotto-label operative.
+- **`IDEA-10` — Ricerca CWE & Debounce API**: ricerca per `CWE-xxx` in Tab 1 e consolidamento watcher `App.vue` con debounce su `/api/calculate/`.

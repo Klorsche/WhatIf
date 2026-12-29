@@ -1,23 +1,32 @@
 ---
-description: Regole di governance multi-agente, backlog idee e QA per What If Triage Copilot.
+description: Regole di governance multi-agente, 3 corsie token-efficient, backlog idee e QA per What If Triage Copilot.
 ---
 
 # What If Triage Copilot — Governance del Team Agenti
 
-Questo progetto segue un processo strutturato e incrementale per evitare regressioni e garantire qualità di dominio Cybersecurity / RBVM.
+Questo progetto segue un processo strutturato, incrementale e **token-efficient** per evitare regressioni, garantire qualità Cybersecurity / RBVM e massimizzare la resa della quota su entrambi i pool (**Gemini** e **Claude**).
 
-## Documenti di Riferimento
-- **Backlog & Roadmap Idee**: `docs/IDEAS_BACKLOG.md`
-- **Test List Vivente QA**: `docs/QA_TEST_LIST.md`
+## Documenti di Riferimento (Leggere On-Demand)
+- **Mappa Rapida File & Comandi (LEGGERE PER PRIMO)**: `docs/PROJECT_MAP.md`
+- **Backlog Idee Attive**: `docs/IDEAS_BACKLOG.md` *(le idee già `Validata` stanno in `docs/archive/IDEAS_DONE.md`: non leggerlo salvo necessità storica)*
+- **Test List Vivente QA**: `docs/QA_TEST_LIST.md` *(leggere solo le sezioni pertinenti)*
 - **Documentazione Funzionale & d'Uso (Security PM)**: `docs/user-guide/README.md`
-- **Definizione Attori, Modelli LLM e Flusso**: `.agents/roles/README.md` e i singoli file `.agents/roles/00-*.md` .. `09-*.md`
+- **Attori, Strategia Dual-Pool (Gemini/Claude) e Flussi**: `.agents/roles/README.md` e `.agents/roles/00-*.md` .. `09-*.md`
 
 ## Regole Operative Obbligatorie
-1. **Un'idea alla volta**: prima di sviluppare, verificare lo stato dell'idea in `docs/IDEAS_BACKLOG.md` e confermare eventuali domande aperte con il Product Owner.
-2. **Ruolo PM / Orchestratore**: l'agente principale agisce come `00-pm-orchestrator`, legge i file dei ruoli rilevanti in `.agents/roles/` on-demand (progressive disclosure) e invoca i subagent con il modello LLM specificato nel rispettivo file ruolo.
-3. **Flusso Standard (Feature strutturali)**:
-   `PM` → `01 Analista Funzionale Cyber` → `02 Backend Tech Lead` → `03 Backend Senior` (+ `04 Junior` con review del Senior) → `06 QA Lead` (co-definisce test list con `01`) → `07 Tester` (loop con Dev finché 100% PASS, max 3 cicli) → `08 Security Architect` (valida modello pesi mitiganti/aggravanti e AppSec prima/a chiusura backend) → `05 Frontend Dev` → `07 Tester` (verifica finale E2E + Vite build) → `09 Scrittore Docs Funzionali` (aggiorna `docs/user-guide/` per Security PM) → `Verifica sul Campo` del Product Owner.
-4. **Corsia Fast-Track (Micro-fix / Quick Win)**: per modifiche puntuali (< 30 righe, senza impatto sul modello di rischio), il PM può attivare solo `01 Analista` (se impatta dominio) + `03 Senior` o `05 Frontend` + `07 Tester` (+ `09 Docs Writer` se cambia qualcosa visibile all'utente).
+1. **Un'idea alla volta & Puntatori Automatici**: verificare lo stato dell'idea in `docs/IDEAS_BACKLOG.md` e confermare eventuali domande aperte col Product Owner. Quando si aggiunge una nuova `IDEA-XX`, l'agente compila sempre **`Corsia stimata` (`S`/`M`/`L`)** e **`File probabili`**. Quando un'idea diventa `Validata`, spostare la scheda in `docs/archive/IDEAS_DONE.md`.
+2. **Efficienza Token & Contesto Chirurgico**:
+   - All'avvio di una nuova chat leggere `docs/PROJECT_MAP.md` per andare subito sui file giusti senza esplorazioni cieche.
+   - **Mai leggere per intero** file > 30 KB (`engine.py`, `tests.py`, `App.vue`, `cvss_submetrics.json`, `sn_vul_app_vul_entry_cleaned.json`, `QA_TEST_LIST.md`): usare sempre ricerche mirate e intervalli di righe.
+   - **1 Idea = 1 Chat nuova** (usare `/compact` se la sessione si allunga).
+3. **Flusso a 3 Corsie (T-Shirt Sizing — ZERO subagent inutili)**:
+   - **Corsia S — Quick Win / Micro-feature** (`< ~100 righe`, tweak UI/Verbale, aggiunte JSON/catalogo, hardening config, **zero cambi a formule/pesi di rischio**):
+     **0 subagent**. L'agente principale (ideale: **Claude Sonnet** in chat principale, oppure Gemini) legge `docs/PROJECT_MAP.md` + soli file toccati → implementa → esegue test/build Docker → breve nota changelog se visibile all'utente.
+   - **Corsia M — Feature Standard** (nuova feature BE+FE senza stravolgere il modello matematico RBVM/Req. 20):
+     **3 step max**: (1) **Analisi + Design + Test Case accorpati** in 1 solo brief compatto → (2) **Implementazione** (`03 Senior` + `05 Frontend`, o chat principale Claude Sonnet) → (3) **`07 Tester`** (suite + Vite build). Docs aggiornate sinteticamente in coda o in batch con `09`.
+   - **Corsia L — Modello di Rischio / Architettura / AppSec** (modifiche a pesi mitiganti/aggravanti, SLA Req. 20, nuovi parser/upload):
+     Come Corsia M **+ Gate indipendente `08 Security Architect`** subito dopo il PASS del Backend (prima del Frontend, ideale su **Claude Opus** in chat dedicata o `Gemini Neon (XHigh)`) + passaggio completo **`09 Docs Writer`**.
+4. **Ruoli Deprecati / Accorpati**: `04-backend-junior-dev` è deprecato (accorpato in `03-backend-senior-dev` per eliminare l'overhead di briefing + code review).
 5. **Single Source of Truth & Rollback**:
    - Tutti i JSON operativi vivono esclusivamente in `backend/data/`.
    - Nessun ID contromisura hardcoded in `backend/api/engine.py`.

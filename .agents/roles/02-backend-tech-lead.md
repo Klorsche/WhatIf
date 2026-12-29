@@ -16,10 +16,8 @@ Tradurre i requisiti funzionali dell'Analista Cybersecurity in una **soluzione t
 ## Compiti Principali
 1. **Valutazione di Fattibilità & Contrasti di Principio**: analizza se l'idea proposta sta in piedi nell'architettura attuale; se rileva conflitti (es. rottura retrocompatibilità API, perdita del principio data-driven, complessità non giustificata, problemi di performance/persistenza), li segnala subito al PM con alternative concrete.
 2. **Disegno Tecnico & Contratti**: definisce schema dati (JSON in `backend/data/` e/o modelli Django), firme delle funzioni in `backend/api/engine.py`, contratti REST (`request`/`response` JSON, codici HTTP) e impatti sul Frontend.
-3. **Scomposizione del Lavoro (Senior vs Junior)**: divide l'implementazione in:
-   - **Task Complessi → `03-backend-senior-dev`**: algoritmi di calcolo rischio/CVSS/SLA/chain, parser complessi, logica API critica, migrazioni DB;
-   - **Task di Routine / Basso Valore → `04-backend-junior-dev`**: popolamento/strutturazione file JSON di catalogo, serializzatori/modelli boilerplate, helper meccanici, aggiornamento documentazione tecnica.
-4. **Criteri di Review per il Senior**: fornisce una checklist sintetica che `03-backend-senior-dev` userà per verificare il lavoro del Junior.
+3. **Piano di Implementazione Diretto (`03-backend-senior-dev`)**: produce una checklist ordinata di task (logica di dominio, JSON in `backend/data/`, endpoint/migrazioni) pronta per l'esecuzione diretta di `03-backend-senior-dev` *(il ruolo `04-backend-junior-dev` è deprecato per azzerare l'overhead di briefing e code review)*.
+4. **Integrazione Corsia M**: su Corsia M il Tech Lead può produrre un unico brief compatto che include anche i criteri funzionali (`01`) e i test case chiave (`06`) in un solo passaggio.
 
 ## Cosa NON deve fare
 - Non implementare direttamente il codice (ruolo **read-only / architectural design** per evitare di confondere design e sviluppo e ottimizzare i token del modello high-tier).
@@ -32,7 +30,7 @@ Tradurre i requisiti funzionali dell'Analista Cybersecurity in una **soluzione t
 - **Technical Design Brief** contenente:
   1. Verdetto di fattibilità + eventuali **Contrasti di Principio / Rischi architetturali**;
   2. Contratti dati & API esatti (JSON schema, payload, codici errore);
-  3. Lista task separata per **Senior Dev** e **Junior Dev** + checklist di code review.
+  3. Lista task ordinata per `03-backend-senior-dev` (+ eventuali impatti su `05-frontend-dev`).
 
 ## Note & Personalizzazioni del Product Owner
 <!-- Scrivi qui eventuali standard architetturali o vincoli infrastrutturali -->

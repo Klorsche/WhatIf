@@ -1,15 +1,15 @@
 # What If Triage Copilot — Repository delle Idee & Roadmap
 
-> **Documento vivente di Product Backlog** — Raccoglie, razionalizza e prioritizza tutte le idee di evoluzione del tool prima di trasformarle in codice.
-> Affianca la test list vivente [`docs/QA_TEST_LIST.md`](./QA_TEST_LIST.md).
+> **Documento vivente di Product Backlog (Solo Idee Attive)** — Raccoglie, razionalizza e prioritizza le idee non ancora validate.
+> Le idee già `Validata` sono archiviate in [`docs/archive/IDEAS_DONE.md`](./archive/IDEAS_DONE.md) per risparmiare token.
+> Affianca [`docs/PROJECT_MAP.md`](./PROJECT_MAP.md) e [`docs/QA_TEST_LIST.md`](./QA_TEST_LIST.md).
 
 ---
 
 ## Regole di Lavoro (Ordine, Verifica sul Campo & Rollback Sicuro)
 
-1. **Nessuna idea va persa**: ogni spunto viene registrato qui con un ID stabile (`IDEA-XX`), stato, dipendenze e domande aperte.
-2. **Un micro-blocco alla volta**: si promuove in sviluppo **una sola idea** (o un micro-blocco atomico) alla volta, sempre seguendo il ciclo:
-   `Analista Funzionale Cybersecurity` → `Sviluppatore` → `QA (aggiornamento QA_TEST_LIST.md + test Docker)` → **`Verifica sul Campo`**.
+1. **Nessuna idea va persa**: ogni spunto viene registrato qui con ID stabile (`IDEA-XX`), stato, **Corsia stimata (`S`/`M`/`L`)**, **File probabili** (compilati dall'agente così le chat future sono subito chirurgiche), dipendenze e domande aperte.
+2. **Un micro-blocco alla volta**: si promuove in sviluppo **una sola idea** (o micro-blocco atomico) alla volta, scegliendo la corsia adeguata (`S`, `M` o `L`, v. `AGENTS.md`). Quando un'idea passa a `Validata`, la sua scheda viene spostata in `docs/archive/IDEAS_DONE.md`.
 3. **Isolamento & Rollback in 1 comando**:
    - Ogni idea sviluppata viene chiusa con un **commit atomico dedicato** (o su branch `evo/idea-XX-...` prima del merge).
    - Se durante la verifica sul campo la funzionalità non convince, rallenta la riunione o produce valutazioni sbagliate, si esegue `git revert <commit>` (o si scarta il branch) tornando esattamente allo stato stabile precedente senza impattare le altre feature.
@@ -28,81 +28,31 @@
 
 ### Blocco A — Evoluzione del Modello di Rischio Multi-Sorgente (5 Fonti & Req. 20)
 
-| ID | Titolo | Priorità | Dipende da | Stato | Sforzo stimato |
-|---|---|---|---|---|---|
-| `IDEA-15` | **Tab 2 Attivo ↔ Tab 3**: auto-attivazione contromisure da Mitiganti, Aggravanti real-time su score/delta & Reset risposte | `P1` | `IDEA-08` | `Validata` | Medio |
-| `IDEA-16` | **CVSS Fastweb (Label Custom Aziendali)**: mappatura 1:1 su CVSS 3.1, allineamento ServiceNow & link a mitiganti/aggravanti | `P1` | `IDEA-15` | `Validata` | Medio |
-| `IDEA-18` | **UI Priority-First, Linguaggio Parlante PM & Note AVIT**: rimozione sigle Environmental in primo piano, associazione 1:1 Esempi→Label Fastweb, allineamento VPN Corporate (`AV:A`) | `P1` | `IDEA-16` | `Validata` | Basso-Medio |
-| `IDEA-17` | **Revisione Tassonomia CVSS verso Rischio Tecnico**: disaccoppiamento dal rischio business (es. Confidenzialità) | `P2` | `IDEA-16` | `Inbox` | Basso-Medio |
-| `IDEA-13` | **Modello di Priority a 6 Livelli & Risk SLA Matrix (Req. 20 — 2LoD & Legge 90/2024 ACN)** | `P1` | — | `Analisi` | Medio |
-| `IDEA-14` | **Selettore Scenario Operativo** (Segnalazione Esterna/Destrutturata vs Penetration Test Strutturato) | `P1` | `IDEA-13` | `Analisi` | Basso-Medio |
-| `IDEA-01` | **Nuovi Output di Rischio**: Impatto Tecnico, Indice di Probabilità e Priority Raffinata (su 6 livelli) | `P1` | `IDEA-13` | `Analisi` | Medio |
-| `IDEA-02` | **Schede di Contesto Asset**: System Mapping (Security Posture) & Data Mapping (Master/Privacy) | `P1` | `IDEA-01` | `Inbox` | Medio |
-| `IDEA-03` | **Import Multi-Issue da ServiceNow (Excel/CSV)** & Gestione Assessment su DB | `P1` | `IDEA-02` | `Inbox` | Medio-Alto |
-| `IDEA-04` | **Modalità Pentest — Condivisione Risultati Live per Ruolo** (Pentester / Ingegneria / Dev opzionali) | `P2` | `IDEA-01`, `IDEA-14` | `Inbox` | Basso-Medio |
-| `IDEA-05` | **Modalità Pentest — Parser Minuta di Kick-off** (opzionale, solo se disponibile nel Pentest) | `P2` | `IDEA-02`, `IDEA-14` | `Inbox` | Medio |
-| `IDEA-06` | **Attack Chain Analyzer** (correlazione multi-issue sullo stesso asset — Fattore V di Req. 20) | `P3` | `IDEA-03`, `IDEA-13` | `Inbox` | Alto |
+| ID | Titolo | Priorità | Corsia | Dipende da | Stato | File probabili |
+|---|---|---|---|---|---|---|
+| `IDEA-17` | **Revisione Tassonomia CVSS verso Rischio Tecnico** | `P2` | `M` | `IDEA-16` | `Inbox` | `cvss_submetrics.json`, `App.vue` |
+| `IDEA-13` | **Modello di Priority a 6 Livelli & Risk SLA Matrix (Req. 20 — 2LoD & L. 90/2024 ACN)** | `P1` | `L` | — | `Analisi` | `engine.py`, `views.py`, `backend/data/priority_sla_matrix.json`, `App.vue` |
+| `IDEA-14` | **Selettore Scenario Operativo** (Esterno/Destrutturato vs Pentest Strutturato) | `P1` | `M` | `IDEA-13` | `Analisi` | `backend/data/triage_scenarios.json`, `engine.py`, `App.vue` |
+| `IDEA-01` | **Nuovi Output di Rischio**: Impatto Tecnico, Indice di Probabilità e Priority Raffinata | `P1` | `L` | `IDEA-13` | `Analisi` | `engine.py`, `views.py`, `App.vue` |
+| `IDEA-02` | **Schede di Contesto Asset**: System Mapping & Data Mapping | `P1` | `L` | `IDEA-01` | `Inbox` | `context_questions.json`, `engine.py`, `App.vue` |
+| `IDEA-03` | **Import Multi-Issue da ServiceNow (Excel/CSV)** & Persistenza su DB | `P1` | `L` | `IDEA-02` | `Inbox` | `backend/api/models.py`, `views.py`, `App.vue` |
+| `IDEA-04` | **Modalità Pentest — Condivisione Risultati Live per Ruolo** | `P2` | `M` | `IDEA-01`, `IDEA-14` | `Inbox` | `technical_triage_questions.json`, `App.vue` |
+| `IDEA-05` | **Modalità Pentest — Parser Minuta di Kick-off** | `P2` | `L` | `IDEA-02`, `IDEA-14` | `Inbox` | `engine.py`, `views.py`, `App.vue` |
+| `IDEA-06` | **Attack Chain Analyzer** (correlazione multi-issue — Fattore V Req. 20) | `P3` | `L` | `IDEA-03`, `IDEA-13` | `Inbox` | `backend/data/attack_chains.json`, `engine.py`, `App.vue` |
 
-### Blocco B — Miglioramenti Rapidi & Debito Tecnico (Quick Wins dal Pregresso)
+### Blocco B — Miglioramenti Rapidi & Debito Tecnico (Attivi)
 
-| ID | Titolo | Priorità | Dipende da | Stato | Sforzo stimato |
-|---|---|---|---|---|---|
-| `IDEA-07` | **Bonifica Catalogo Vulnerabilità**: recupero record Cloud e vettori senza prefisso `CVSS:3.0/` + Round-Trip ServiceNow | `P1` | — | `Validata` | Basso |
-| `IDEA-08` | **Tracciabilità Completa nel Verbale**: vettore catalogo originario + sotto-label CVSS scelte in Tab 1 | `P2` | — | `Validata` | Basso |
-| `IDEA-09` | **Espansione Famiglie Domande Triage (Tab 2)**: CSRF/Cookie, IDOR/Access Control, RCE, TLS/Crypto, Secrets | `P2` | — | `Inbox` | Basso-Medio |
-| `IDEA-10` | **Ricerca CWE-xxx in Tab 1 & Debounce/Consolidamento Chiamate `/api/calculate/`** | `P2` | — | `Validata` | Basso |
-| `IDEA-11` | **Refactor Modulare di `App.vue`** (componenti separati per Tab prima di aggiungere nuove schermate) | `P2` | — | `Pronta` | Medio |
-| `IDEA-12` | **Hardening Pre-Produzione `settings.py`** (`DEBUG`, `SECRET_KEY`, `ALLOWED_HOSTS`, `CORS` da env var) | `P3` | — | `Pronta` | Basso |
+| ID | Titolo | Priorità | Corsia | Dipende da | Stato | File probabili |
+|---|---|---|---|---|---|---|
+| `IDEA-09` | **Espansione Famiglie Domande Triage (Tab 2)**: CSRF, IDOR, RCE, TLS, Secrets | `P2` | `S` | — | `Inbox` | `backend/data/technical_triage_questions.json`, `tests.py` |
+| `IDEA-11` | **Refactor Modulare di `App.vue`** (componenti separati per Tab) | `P2` | `M` | — | `Pronta` | `frontend/src/App.vue`, `frontend/src/components/*` |
+| `IDEA-12` | **Hardening Pre-Produzione `settings.py`** (env var per `DEBUG`, `SECRET_KEY`, `CORS`) | `P3` | `S` | — | `Pronta` | `backend/config/settings.py`, `docker-compose.yml` |
+
+*(Idee già `Validata`: `IDEA-07`, `IDEA-08`, `IDEA-10`, `IDEA-15`, `IDEA-16`, `IDEA-18` → archiviate in [`docs/archive/IDEAS_DONE.md`](./archive/IDEAS_DONE.md).)*
 
 ---
 
-## Schede di Dettaglio delle Idee
-
-### `IDEA-15` — Tab 2 Attivo ↔ Tab 3: Auto-Attivazione Contromisure, Aggravanti Real-Time & Reset Risposte
-- **Origine**: Feedback sul campo del Product Owner (25/12/2026) durante il test live di `IDEA-08`.
-- **Obiettivo**: Rendere le risposte del **Tab 2 (`Domande Triage Ingegneria`)** pienamente operative e bidirezionali sul calcolo del rischio in tempo reale:
-  1. **Reset / Deselezione singola risposta (Tab 2)**: cliccando nuovamente sull'opzione già selezionata (toggle) o su un pulsante *"Azzera risposta"*, l'utente può rimuovere una risposta selezionata per errore (ripristinando immediatamente lo stato precedente di contromisure e punteggio).
-  2. **Auto-attivazione / auto-disattivazione contromisure (Mitiganti Tab 2 → Tab 3)**: ogni opzione `Mitigante` in `backend/data/technical_triage_questions.json` può dichiarare in modo data-driven le contromisure collegate (es. `linked_countermeasures: ["CTRL-MFA"]`). Quando selezionata, abilita automaticamente la contromisura in Tab 3 (con chiara tracciabilità `"Attivata da Tab 2"`); quando deselezionata o sostituita, la disattiva automaticamente **senza** interferire con contromisure accese manualmente in Tab 3.
-  3. **Impatto real-time delle Aggravanti (Tab 2 → Score & Delta)**: le opzioni `Aggravante` possono dichiarare in modo data-driven modificatori aggravanti (validati da `01-cyber-functional-analyst` e stress-testati da `08-security-architect`) che aggiornano in tempo reale il punteggio contestualizzato e il Delta (con segno `+` e colore rosso quando aggravano il rischio), preservando la regola aurea che le *contromisure difensive* non peggiorino mai lo score.
-- **Criterio di verifica sul campo**:
-  - Su `No Method to Change Password`, selezionare in Tab 2 *"MFA Obbligatorio su tutti gli utenti"* → `CTRL-MFA` si accende automaticamente in Tab 3 e lo score scende subito `5.3 → 3.7` (Delta `-1.6`); deselezionando la risposta in Tab 2, `CTRL-MFA` si spegne e lo score torna a `5.3` (`Delta 0.0`).
-  - Selezionando un'opzione `Aggravante` in Tab 2 (es. *Sessione in LocalStorage senza HttpOnly* o *IMDSv1 Abilitato*), lo score contestualizzato e il Delta si aggiornano immediatamente verso l'alto riflettendo il rischio reale.
-
----
-
-### `IDEA-16` — CVSS Fastweb (Tassonomia Custom Aziendale mappata su CVSS 3.1 & ServiceNow)
-- **Origine**: Richiesta Product Owner (25/12/2026) — allineare la declinazione operativa del CVSS alle **label di contesto customizzate Fastweb** realmente usate su ServiceNow da pentester e analisti (CVSS Base v3.1 arricchito con label "quasi-environmental").
-- **Tassonomia Ufficiale CVSS Fastweb (ServiceNow → CVSS v3.1 Base)**:
-  - **Attack Vector (`AV`)**: `Internet` (`N`), `Internet - Fastweb` (`N`), `Office` (`N`), `DataCenter` (`A`), `VPN` (`A`), `Subnet` (`A`), `Local` (`L`), `Physical` (`P`)
-  - **Attack Complexity (`AC`)**: `Minimal` (`L`), `Very Low` (`L`), `Low` (`L`), `High` (`H`), `Very High` (`H`)
-  - **Privileges Required (`PR`)**: `None` (`N`), `Minimal –Guest` (`L`), `Standard User` (`L`), `Elevated` (`H`), `System` (`H`)
-  - **User Interaction (`UI`)**: `None` (`N`), `Social Engineering` (`R`), `Active` (`R`)
-  - **Scope (`S`)**: `Unchanged` (`U`), `Credential of other system` (`U`), `Application to Infrastructure` (`C`), `Other` (`C`)
-  - **Vuln Confidentiality (`C`)**: `None` (`N`), `Public` (`N`), `Internal` (`L`), `Confidential/ Personal/Standard PII` (`H`), `Special PII` (`H`), `Critical/Highly Sensitive` (`H`)
-  - **Vuln Integrity (`I`)**: `None` (`N`), `Minor/Cosmetic` (`L`), `Operational/Configuration` (`H`), `Data Corruption` (`H`), `Manipulation` (`H`), `Systemic/Critical` (`H`)
-  - **Vuln Availability (`A`)**: `None` (`N`), `Minimal/Transient` (`L`), `Minor/Degraded` (`L`), `Significant/Dirupted` (`H`), `Critical/Catastrophic` (`H`)
-- **Obiettivo**:
-  1. Sostituire in modo 100% data-driven (`backend/data/cvss_submetrics.json`) le sotto-label generiche attuali con i **parametri customizzati Fastweb** per ciascuno degli 8 elementi del vettore CVSS 3.1 (`AV, AC, PR, UI, S, C, I, A`), mantenendo la mappatura rigorosa 1:1 verso i valori standard FIRST CVSS v3.1.
-  2. Garantire l'allineamento diretto e lossless con le label/valori esportati da **ServiceNow** (inclusi eventuali alias/typo reali come `Minimal –Guest` o `Significant/Dirupted`, sfruttando il principio di Round-Trip di `IDEA-07` in vista dell'import Excel `IDEA-03`).
-  3. **Collegamento ai fattori mitiganti/aggravanti**: dove tecnicamente pertinente, associare le label di contesto Fastweb ai fattori mitiganti/aggravanti e/o alle contromisure del tool (riutilizzando il motore data-driven introdotto da `IDEA-15` senza double-counting).
-- **Decisioni confermate dal Product Owner (28/12/2026)**:
-  1. `AV`: confermata la label esatta ServiceNow **`Internet - Fastweb`** → `Network` (`N`).
-  2. **Tassonomia primaria + Esempi operativi conservati**: il **CVSS Fastweb** diventa la tassonomia primaria selezionabile in Tab 1 (allineata 1:1 a ServiceNow/Excel con alias esatti inclusi `Minimal –Guest` e `Significant/Dirupted`); le **vecchie sotto-label descrittive** (38 esempi concreti ereditati) restano consultabili a video come **esempi operativi di riferimento** (utilissimi soprattutto nel triage senza pentester al tavolo, es. Responsible Disclosure / Bug Bounty, per verificare se ricalibrare la valorizzazione sul tool e su ServiceNow).
-  3. **Opzione A (Suggerimenti senza automatismi nascosti)**: le label Fastweb in `1. Profilazione & CVSS` generano **spunti di verifica e badge** nei tab successivi usando sempre i **veri titoli dei Tab** (`1. Profilazione & CVSS`, `2. Domande Triage Ingegneria`, `3. Contromisure Pertinenti`) e la dicitura pulita **`Mitigazione o aggravante già considerata in 1. Profilazione & CVSS`** (mai "doppi sconti").
-- **Criterio di verifica sul campo**: Inserire/profilare 3 vulnerabilità reali da ServiceNow usando le label Fastweb e verificare che vettore CVSS 3.1, mitiganti/aggravanti collegati e Verbale coincidano esattamente con il linguaggio usato su ServiceNow.
-
----
-
-### `IDEA-18` — UI Priority-First, Linguaggio Parlante PM & Note AVIT (Rimozione Sigle Environmental in Primo Piano)
-- **Origine**: Feedback sul campo del Product Owner (28/12/2026) durante la verifica live di `IDEA-16`.
-- **Obiettivo**:
-  1. **Gerarchia Priority-First & Note pronte per AVIT ServiceNow**: mettere in primo piano la **Priorità risultante** e le **giustificazioni parlanti** (pronte per essere copiate nelle note dell'**AVIT** di riferimento su ServiceNow), evitando che un PM non tecnico provi a ricopiare il numero/vettore *Contextualized* su ServiceNow (che invece usa il Base Score).
-  2. **Dettaglio Audit in secondo piano**: mantenere il calcolo matematico CVSS v3.1 sotto il cofano e lasciare **CVSS Contextualized, delta e vettore tecnico** in un'area secondaria/discreta (per audit e per mostrare la reattività del tool ai mitiganti/aggravanti).
-  3. **Effetto parlante sul contesto (senza sigle Environmental criptiche)**: **non** nascondere l'effetto dei mitiganti/aggravanti, ma sostituire le sigle tecniche `MAV`, `MAC`, `MPR`, `MC`, `MI`, `MA`, `MS`, `CR` e *"Vettore Ambientale"* con **label parlanti** che mostrino chiaramente **verso (mitiga / aggrava il contesto)** e **su quali voci del Base Score si riflette indirettamente** quel fattore (es. *"Mitiga il contesto → incide su: Attack Complexity (AC)"*, *"Aggrava il contesto → incide su: Scope (S) e Confidentiality (C)"*, *"Aggrava il contesto → incide su: Confidentiality (C) e criticità dei dati"*).
-  4. **Associazione 1:1 degli Esempi Operativi alle singole label Fastweb**: collegare ciascuno dei 39 esempi storici direttamente alla label Fastweb più pertinente (invece che raggruppati solo per valore CVSS), così al click su una label Fastweb l'analista vede subito gli esempi concreti di quella specifica voce.
-  5. **Allineamento policy VPN Corporate (`AV:A`)**: rimuovere/aggiornare la `domain_note` di `VPN` riflettendo la decisione aziendale Fastweb secondo cui la **VPN Corporate** è classificata `AV:A` in quanto protetta da MFA e tool aziendali.
-
----
+## Schede di Dettaglio delle Idee Attive
 
 ### `IDEA-17` — Revisione Tassonomia CVSS verso Rischio Tecnico (Disaccoppiamento dal Rischio Business)
 - **Origine**: Indicazione Product Owner (28/12/2026) durante la definizione di `IDEA-16`.
@@ -249,13 +199,10 @@
 
 ---
 
-### Blocco B — Quick Wins & Debito Tecnico (Dettaglio Sintetico)
+### Blocco B — Quick Wins & Debito Tecnico Attivi (Dettaglio Sintetico)
 
-- **`IDEA-07` — Bonifica Catalogo Vulnerabilità**: recuperare i record con `domain: "Cloud"` (oggi senza `cvss_vector`) e i record con vettore valido privo del solo prefisso `CVSS:3.0/`, oltre a correggere il mojibake UTF-8 (`Host Header Injection â€“ ...`) e aggiornare il placeholder di Tab 1.
-- **`IDEA-08` — Tracciabilità Sotto-Label nel Verbale**: includere nel Markdown copiato sia il vettore originale di catalogo sia le eventuali modifiche alle metriche base fatte in Tab 1 con le relative sotto-label operative scelte.
 - **`IDEA-09` — Espansione Famiglie Tab 2**: aggiungere famiglie dedicate in `technical_triage_questions.json` per *CSRF / Session Cookies*, *IDOR / Broken Access Control*, *Command Injection / RCE*, *TLS & Cryptography* e *Secrets / Data Storage*.
-- **`IDEA-10` — Ricerca CWE & Debounce API**: estendere `searchVuln` in Tab 1 alla ricerca per codice `CWE-xxx` e consolidare i 4 watcher di `App.vue` in un unico watcher con debounce (eliminando le chiamate POST ridondanti a `/api/calculate/`).
-- **`IDEA-11` — Refactor Modulare `App.vue`**: spezzare il componente monolitico (~1.050 righe) in componenti per Tab + composable condiviso prima di introdurre nuove schermate (System/Data Mapping, Import Excel, Kick-off, Attack Chains).
+- **`IDEA-11` — Refactor Modulare `App.vue`**: spezzare il componente monolitico in componenti per Tab + composable condiviso prima di introdurre nuove schermate (System/Data Mapping, Import Excel, Kick-off, Attack Chains).
 - **`IDEA-12` — Hardening Pre-Produzione `settings.py`**: leggere `DEBUG`, `SECRET_KEY`, `ALLOWED_HOSTS` e `CORS_ALLOWED_ORIGINS` da variabili d'ambiente con default sicuri per sviluppo locale.
 
 ---

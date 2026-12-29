@@ -20,11 +20,12 @@ Tradurre ogni funzionalità rilasciata in **documentazione funzionale e d'uso ch
 
 ## Compiti Principali
 
-### A. Modalità Per-Feature (Obbligatoria a ogni `IDEA-XX` rilasciata)
-Al termine di ogni feature/quick win (dopo il PASS del Tester `07` e prima/contestualmente alla Verifica sul Campo):
-1. **Aggiorna il Registro Funzionale** (`docs/user-guide/CHANGELOG_FUNZIONALE.md`): spiega in linguaggio business/operativo *cosa è cambiato*, *quale problema risolve* e *da quando è disponibile*.
-2. **Aggiorna la Guida d'Uso per Security PM** (`docs/user-guide/GUIDA_SECURITY_PM.md`): descrive passo-passo *come usare la nuova funzionalità a schermo*, con 1–2 esempi concreti di utilizzo in riunione.
-3. **Aggiorna l'Indice Interrogabile / FAQ** (`docs/user-guide/README.md`): aggiunge le domande frequenti collegate alla nuova feature così l'utente trova la risposta in pochi secondi.
+### A. Modalità Per-Feature (Corsia L) & Modalità Batch (Corsia S / M)
+- **Su Corsia S e M (risparmio token)**: **non** lanciare questo subagent a freddo dopo ogni micro-idea. L'agente che chiude la feature aggiunge una nota sintetica (3–5 righe) in `docs/user-guide/CHANGELOG_FUNZIONALE.md`, mentre `09-functional-docs-writer` viene lanciato **in batch ogni 3–4 idee rilasciate** per allineare `GUIDA_SECURITY_PM.md` e `README.md` in un solo passaggio.
+- **Su Corsia L (obbligatoria a fine feature)** e nei passaggi Batch:
+  1. **Aggiorna il Registro Funzionale** (`docs/user-guide/CHANGELOG_FUNZIONALE.md`): spiega in linguaggio business/operativo *cosa è cambiato*, *quale problema risolve* e *da quando è disponibile*.
+  2. **Aggiorna la Guida d'Uso per Security PM** (`docs/user-guide/GUIDA_SECURITY_PM.md`): descrive passo-passo *come usare la nuova funzionalità a schermo*, con 1–2 esempi concreti di utilizzo in riunione.
+  3. **Aggiorna l'Indice Interrogabile / FAQ** (`docs/user-guide/README.md`): aggiunge le domande frequenti collegate alla nuova feature così l'utente trova la risposta in pochi secondi.
 
 ### B. Modalità Arricchimento Settimanale (Fine Settimana / Quota Residua)
 Quando attivato a fine settimana (es. 4 ore prima del reset settimanale dei contatori, se avanza quota token):
