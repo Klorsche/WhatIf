@@ -1145,6 +1145,7 @@ const coherenceScopeLabel = (scope) => {
   if (scope === 'tab1_tab2') return 'Tab 1 ↔ Tab 2'
   if (scope === 'tab1_tab3') return 'Tab 1 ↔ Tab 3'
   if (scope === 'tab2_tab3') return 'Tab 2 ↔ Tab 3'
+  if (scope === 'finding_contradiction') return 'Contraddizione col Finding'
   return 'Cross-Tab'
 }
 

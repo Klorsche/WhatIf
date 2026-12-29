@@ -795,8 +795,11 @@ def evaluate_coherence_warnings(
     resolved_cms,
     effective_triage_family=None,
     coherence_config=None,
+    vuln_record=None,
+    all_resolved_triage=None,
+    all_resolved_cms=None,
 ):
-    """Evaluate data-driven cross-tab coherence rules (Tab 1 <-> Tab 2 <-> Tab 3) with zero hardcoded IDs."""
+    """Evaluate data-driven cross-tab coherence rules and explicit finding contradictions with zero hardcoded IDs."""
     cfg = coherence_config if coherence_config is not None else load_coherence_rules()
     rules = cfg.get("rules") if isinstance(cfg, dict) else None
     if not isinstance(rules, list) or not rules:
@@ -805,16 +808,31 @@ def evaluate_coherence_warnings(
     modified_base_metrics = {
         c.get("metric") for c in (base_metric_changes or []) if isinstance(c, dict) and c.get("metric")
     }
-    selected_triage = {
+    pertinent_triage_map = {
         q_meta["id"]: opt_meta.get("label")
         for q_meta, opt_meta in (resolved_triage or [])
         if isinstance(q_meta, dict) and q_meta.get("id") and isinstance(opt_meta, dict)
     }
-    active_cm_map = {
+    pertinent_cm_map = {
         cm["id"]: cm
         for cm in (resolved_cms or [])
         if isinstance(cm, dict) and cm.get("id")
     }
+    all_triage_src = all_resolved_triage if all_resolved_triage is not None else resolved_triage
+    all_cms_src = all_resolved_cms if all_resolved_cms is not None else resolved_cms
+    all_triage_map = {
+        q_meta["id"]: opt_meta.get("label")
+        for q_meta, opt_meta in (all_triage_src or [])
+        if isinstance(q_meta, dict) and q_meta.get("id") and isinstance(opt_meta, dict)
+    }
+    all_cm_map = {
+        cm["id"]: cm
+        for cm in (all_cms_src or [])
+        if isinstance(cm, dict) and cm.get("id")
+    }
+
+    vuln_cwe = normalize_cwe_id(vuln_record.get("cwe_id", ""))[0] if isinstance(vuln_record, dict) else ""
+    vuln_title = _extract_canonical_vuln_title(vuln_record) if isinstance(vuln_record, dict) else ""
 
     warnings = []
     for rule in rules:
@@ -823,6 +841,30 @@ def evaluate_coherence_warnings(
         cond = rule.get("when")
         if not isinstance(cond, dict):
             continue
+
+        scope = rule.get("scope", "")
+        is_finding_rule = scope == "finding_contradiction"
+
+        if is_finding_rule:
+            if not isinstance(vuln_record, dict):
+                continue
+            finding_cwes = {
+                c.strip().upper()
+                for c in (cond.get("finding_cwes_any") or [])
+                if isinstance(c, str) and c.strip()
+            }
+            finding_kws = [
+                kw for kw in (cond.get("finding_keywords_any") or []) if isinstance(kw, str) and kw.strip()
+            ]
+            cwe_hit = bool(vuln_cwe and vuln_cwe in finding_cwes)
+            kw_hit = any(_matches_keyword(vuln_title, kw) for kw in finding_kws)
+            if not (cwe_hit or kw_hit):
+                continue
+            selected_triage = all_triage_map
+            active_cm_map = all_cm_map
+        else:
+            selected_triage = pertinent_triage_map
+            active_cm_map = pertinent_cm_map
 
         excluded_families = cond.get("exclude_triage_families")
         if (
@@ -869,6 +911,16 @@ def evaluate_coherence_warnings(
             if not matched_cms:
                 continue
 
+        reduces_risk_warning = bool(rule.get("reduces_risk_warning", False))
+        if is_finding_rule and reduces_risk_warning:
+            cm_can_reduce = any(
+                cm["id"] in pertinent_cm_map and cm.get("type") != "Detective"
+                for cm in matched_cms
+            )
+            triage_can_reduce = bool(matched_question_id and matched_question_id in pertinent_triage_map)
+            if not (cm_can_reduce or triage_can_reduce):
+                reduces_risk_warning = False
+
         cm_names_str = ", ".join(cm.get("name", cm["id"]) for cm in matched_cms)
         cm_ids_str = ", ".join(cm["id"] for cm in matched_cms)
 
@@ -885,10 +937,10 @@ def evaluate_coherence_warnings(
 
         warnings.append({
             "id": rule.get("id", ""),
-            "scope": rule.get("scope", ""),
+            "scope": scope,
             "tabs": list(rule.get("tabs", [])),
             "severity": rule.get("severity", "medium"),
-            "reduces_risk_warning": bool(rule.get("reduces_risk_warning", False)),
+            "reduces_risk_warning": reduces_risk_warning,
             "target_tab": rule.get("target_tab", 1),
             "target_metric": rule.get("target_metric"),
             "question_id": matched_question_id or rule.get("question_id"),
@@ -3058,7 +3110,8 @@ def calculate_real_risk(
     countermeasure_delta = _round_delta(real_risk_score - aggravated_score)
     total_delta = _round_delta(real_risk_score - catalog_score)
 
-    # Unified Coherence Axiom (G4 / FA-15): only pertinent Tab 2 answers & pertinent Tab 3 controls participate.
+    # Unified Coherence Axiom (G4 / FA-15) + explicit finding contradictions (COH-F*):
+    # cross-tab rules use only pertinent sides; finding_contradiction rules inspect all selections against the finding itself.
     coherence_warnings = evaluate_coherence_warnings(
         base_metrics=base_metrics,
         phase1_state=phase1_state,
@@ -3066,6 +3119,9 @@ def calculate_real_risk(
         resolved_triage=pertinent_triage,
         resolved_cms=pertinent_cms,
         effective_triage_family=effective_triage_family,
+        vuln_record=resolved_vuln_record,
+        all_resolved_triage=resolved_triage,
+        all_resolved_cms=resolved_cms,
     )
 
     return {

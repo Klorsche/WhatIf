@@ -3628,10 +3628,10 @@ class CoherenceRulesTestCase(SimpleTestCase):
         self.assertTrue(any(p.get("requires_free_text") for p in presets))
 
         rules = cfg.get("rules", [])
-        self.assertEqual(len(rules), 25)
+        self.assertEqual(len(rules), 40)
         seen_ids = set()
         valid_base_metrics = set(REQUIRED_BASE_METRICS)
-        valid_scopes = {"tab1_tab2", "tab1_tab3", "tab2_tab3"}
+        valid_scopes = {"tab1_tab2", "tab1_tab3", "tab2_tab3", "finding_contradiction"}
         valid_severities = {"high", "medium", "info"}
 
         for rule in rules:
@@ -4312,6 +4312,116 @@ class AuthoritativePertinenceTests(SimpleTestCase):
         )
         self.assertEqual(resp_unk.status_code, 400)
         self.assertNotIn("probe-unique-token-xyz", resp_unk.json().get("error", ""))
+
+    def test_finding_contradiction_rules_explicit_cases(self):
+        """TC-PERT-11: Explicit finding-contradiction rules (COH-F01..F12) fire even on 0.0-excluded items without false alarms on orthogonal controls."""
+        # 1. Cookie Without HttpOnly + HttpOnly Attivi -> COH-F01 fires, impact stays 0.0, reduces_risk_warning=False
+        cookie = self._vuln("Cookie Without HttpOnly Attribute")
+        res_cookie = calculate_real_risk(
+            cookie["cvss_vector"],
+            [],
+            {"xss_cookie_flags": {"label": "HttpOnly e Secure Attivi"}},
+            vulnerability_id=self._vid(cookie),
+        )
+        self.assertEqual(res_cookie["real_risk_score"], res_cookie["original_score"])
+        cookie_w = {w["id"]: w for w in res_cookie["coherence_warnings"]}
+        self.assertIn("COH-F01", cookie_w)
+        self.assertEqual(cookie_w["COH-F01"]["scope"], "finding_contradiction")
+        self.assertFalse(cookie_w["COH-F01"]["reduces_risk_warning"])
+
+        # 2. Missing MFA (CWE-308) + MFA Obbligatorio / CTRL-MFA -> COH-F02A & COH-F02B fire (0.0 impact); Nessun MFA -> NO COH-F02A
+        missing_mfa = self._vuln("Missing MFA for Privileged Cloud Accounts")
+        res_mfa_yes = calculate_real_risk(
+            missing_mfa["cvss_vector"],
+            ["CTRL-MFA"],
+            {"auth_mfa_enforced": {"label": "MFA Obbligatorio su Tutti gli Utenti"}},
+            vulnerability_id=self._vid(missing_mfa),
+        )
+        self.assertEqual(res_mfa_yes["real_risk_score"], res_mfa_yes["original_score"])
+        mfa_w_ids = {w["id"] for w in res_mfa_yes["coherence_warnings"]}
+        self.assertIn("COH-F02A", mfa_w_ids)
+        self.assertIn("COH-F02B", mfa_w_ids)
+        self.assertNotIn("COH-R13", mfa_w_ids)
+
+        res_mfa_no = calculate_real_risk(
+            missing_mfa["cvss_vector"],
+            [],
+            {"auth_mfa_enforced": {"label": "Nessun MFA (Solo Password Singola)"}},
+            vulnerability_id=self._vid(missing_mfa),
+        )
+        self.assertEqual(res_mfa_no["coherence_warnings"], [])
+
+        # 3. No Auditing or Logging Logic (CWE-778) + SIEM Real-time & CTRL-SIEM -> COH-F03A & COH-F03B
+        no_log = self._vuln("No Auditing or Logging Logic")
+        res_log = calculate_real_risk(
+            no_log["cvss_vector"],
+            ["CTRL-SIEM"],
+            {"gen_logging_alerting": {"label": "Log Correlati nel SIEM con Alerting Real-time"}},
+            vulnerability_id=self._vid(no_log),
+        )
+        log_w_ids = {w["id"] for w in res_log["coherence_warnings"]}
+        self.assertIn("COH-F03A", log_w_ids)
+        self.assertIn("COH-F03B", log_w_ids)
+
+        # 4. Account Lockout + Lockout Rigidi & CTRL-RATE-LIMIT -> COH-F04A & COH-F04B
+        ato = self._vuln("Account Takeover (ATO) Protections / Account Lockout After Failed Logins")
+        res_ato = calculate_real_risk(
+            ato["cvss_vector"],
+            ["CTRL-RATE-LIMIT"],
+            {"auth_lockout_rate_limit": {"label": "Lockout & Rate Limiting Rigidi"}},
+            vulnerability_id=self._vid(ato),
+        )
+        ato_w_ids = {w["id"] for w in res_ato["coherence_warnings"]}
+        self.assertIn("COH-F04A", ato_w_ids)
+        self.assertIn("COH-F04B", ato_w_ids)
+
+        # 5. WAF Bypass + CTRL-WAF -> COH-F05 (impact 0.0, reduces_risk_warning=False)
+        waf_byp = self._vuln("WAF Bypass via Direct IP Access")
+        res_wb = calculate_real_risk(
+            waf_byp["cvss_vector"], ["CTRL-WAF"], vulnerability_id=self._vid(waf_byp)
+        )
+        self.assertEqual(res_wb["real_risk_score"], res_wb["original_score"])
+        wb_w = {w["id"]: w for w in res_wb["coherence_warnings"]}
+        self.assertIn("COH-F05", wb_w)
+        self.assertFalse(wb_w["COH-F05"]["reduces_risk_warning"])
+
+        # 6. CSP Misconfiguration + CTRL-CSP -> COH-F06; Outbound SG + CTRL-NET-SEG -> COH-F07 (0.0 & reduces_risk_warning=False)
+        csp = self._vuln("Content Security Policy Misconfiguration")
+        res_csp = calculate_real_risk(csp["cvss_vector"], ["CTRL-CSP"], vulnerability_id=self._vid(csp))
+        self.assertIn("COH-F06", [w["id"] for w in res_csp["coherence_warnings"]])
+
+        out_sg = self._vuln("Unrestricted Outbound Security Group")
+        res_out = calculate_real_risk(out_sg["cvss_vector"], ["CTRL-NET-SEG"], vulnerability_id=self._vid(out_sg))
+        out_w = {w["id"]: w for w in res_out["coherence_warnings"]}
+        self.assertIn("COH-F07", out_w)
+        self.assertFalse(out_w["COH-F07"]["reduces_risk_warning"])
+
+        # 7. Missing Hardening, Weak TLS, Unencrypted Logs, JWT Missing Signature, Insecure AWS IMDS -> COH-F08..F12
+        checks = [
+            ("Missing Hardening Control", ["CTRL-HARDENING"], {}, "COH-F08"),
+            ("Weak TLS Configuration (Weak SSL/TLS Protocol, Cipher Suites, Parameters, etc.)", ["CTRL-ENC-TRANSIT"], {}, "COH-F09"),
+            ("Unencrypted Logs", ["CTRL-ENC-REST"], {}, "COH-F10"),
+            ("JWT Missing Signature Verification", ["CTRL-DIG-SIGN"], {}, "COH-F11"),
+            ("Insecure AWS IMDS Configuration", [], {"ssrf_imds_access": {"label": "IMDSv2 Obbligatorio (Token Required) o IMDS Disabilitato"}}, "COH-F12"),
+        ]
+        for title, cms, ans, expected_id in checks:
+            rec = self._vuln(title)
+            res = calculate_real_risk(rec["cvss_vector"], cms, ans, vulnerability_id=self._vid(rec))
+            self.assertIn(expected_id, [w["id"] for w in res["coherence_warnings"]], f"Expected {expected_id} on {title}")
+
+        # 8. Zero false contradiction on legitimate compensating control (S3 Bucket + SCP) or orthogonal controls (SQLi+ENC-REST, IDOR+WAF)
+        s3 = self._vuln("Publicly Accessible S3 Bucket")
+        res_s3 = calculate_real_risk(
+            s3["cvss_vector"],
+            [],
+            {"cloud_public_block": {"label": "SCP / Account-Level Block Public Access Attivo"}},
+            vulnerability_id=self._vid(s3),
+        )
+        self.assertEqual(res_s3["coherence_warnings"], [])
+
+        sqli = self._vuln("SQL Injection")
+        res_sqli = calculate_real_risk(sqli["cvss_vector"], ["CTRL-ENC-REST"], vulnerability_id=self._vid(sqli))
+        self.assertEqual(res_sqli["coherence_warnings"], [])
 
 
 

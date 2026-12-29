@@ -595,6 +595,304 @@
       "message": "In Tab 1 il vettore d'attacco è Locale o Fisico, ma in Tab 2 hai indicato che l'endpoint è dietro Reverse Proxy / Gateway con Normalizzazione (che si applica a traffico di rete). Ricontrolla il Vettore d'Attacco in Tab 1 o la risposta in Tab 2.",
       "avit_summary": "Divergenza tra vettore di attacco locale o fisico nel profilo base e presenza di reverse proxy o gateway dichiarata in triage",
       "audit_detail": "Tab 1 (AV=Local/Physical) ↔ Tab 2 (gen_reachability: Dietro Reverse Proxy / Gateway con Normalizzazione)"
+    },
+    {
+      "id": "COH-F01",
+      "scope": "finding_contradiction",
+      "tabs": [2],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 2,
+      "question_id": "xss_cookie_flags",
+      "when": {
+        "finding_keywords_any": ["cookie without httponly"],
+        "triage_answers_any": [
+          {
+            "question_id": "xss_cookie_flags",
+            "option_labels": ["HttpOnly e Secure Attivi"]
+          }
+        ]
+      },
+      "title": "Contraddizione diretta col finding: 'Cookie Without HttpOnly' vs 'HttpOnly Attivi'",
+      "message": "La vulnerabilità segnala proprio l'assenza del flag HttpOnly sul cookie, ma in Tab 2 hai indicato 'HttpOnly e Secure Attivi' (impatto mantenuto a 0.0). Se il flag è effettivamente attivo sul cookie in scope, valuta la contestazione come Falso Positivo / già risolto; se riguarda un altro cookie, specifica il perimetro parziale.",
+      "avit_summary": "Contraddizione diretta tra il finding (assenza attributo HttpOnly) e la dichiarazione in triage di flag HttpOnly attivo (impatto 0.0)",
+      "audit_detail": "Finding (Cookie Without HttpOnly) ↔ Tab 2 (xss_cookie_flags: HttpOnly e Secure Attivi)"
+    },
+    {
+      "id": "COH-F02A",
+      "scope": "finding_contradiction",
+      "tabs": [2],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 2,
+      "question_id": "auth_mfa_enforced",
+      "when": {
+        "finding_cwes_any": ["CWE-308"],
+        "finding_keywords_any": ["missing mfa", "multi-factor authentication not used"],
+        "triage_answers_any": [
+          {
+            "question_id": "auth_mfa_enforced",
+            "option_labels": ["MFA Obbligatorio su Tutti gli Utenti"]
+          }
+        ]
+      },
+      "title": "Contraddizione diretta col finding: 'Missing MFA' vs 'MFA Obbligatorio'",
+      "message": "La vulnerabilità segnala proprio la mancata adozione dell'MFA, ma in Tab 2 hai indicato 'MFA Obbligatorio su Tutti gli Utenti' (impatto mantenuto a 0.0). Verifica se il finding è un Falso Positivo / già risolto oppure se l'MFA copre solo un sottoinsieme degli account.",
+      "avit_summary": "Contraddizione diretta tra il finding (assenza di MFA) e la dichiarazione in triage di MFA obbligatorio su tutti gli utenti (impatto 0.0)",
+      "audit_detail": "Finding (Missing MFA / CWE-308) ↔ Tab 2 (auth_mfa_enforced: MFA Obbligatorio su Tutti gli Utenti)"
+    },
+    {
+      "id": "COH-F02B",
+      "scope": "finding_contradiction",
+      "tabs": [3],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 3,
+      "when": {
+        "finding_cwes_any": ["CWE-308"],
+        "finding_keywords_any": ["missing mfa", "multi-factor authentication not used"],
+        "countermeasure_ids_any": ["CTRL-MFA"]
+      },
+      "title": "Contraddizione diretta col finding: 'Missing MFA' vs MFA attivo in Tab 3",
+      "message": "La vulnerabilità segnala proprio la mancata adozione dell'MFA, ma in Tab 3 risulta attivo {cms} (impatto mantenuto a 0.0). Verifica se il finding è un Falso Positivo / già risolto oppure se il controllo riguarda altri account/flussi.",
+      "avit_summary": "Contraddizione diretta tra il finding (assenza di MFA) e l'attivazione di {cms} in Tab 3 (impatto 0.0)",
+      "audit_detail": "Finding (Missing MFA / CWE-308) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-F03A",
+      "scope": "finding_contradiction",
+      "tabs": [2],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 2,
+      "question_id": "gen_logging_alerting",
+      "when": {
+        "finding_cwes_any": ["CWE-778"],
+        "finding_keywords_any": ["no auditing or logging", "insufficient logging"],
+        "triage_answers_any": [
+          {
+            "question_id": "gen_logging_alerting",
+            "option_labels": ["Log Correlati nel SIEM con Alerting Real-time"]
+          }
+        ]
+      },
+      "title": "Contraddizione diretta col finding: 'Insufficient / No Logging' vs 'SIEM Real-time'",
+      "message": "La vulnerabilità segnala l'assenza o l'insufficienza di logging/auditing, ma in Tab 2 hai indicato log correlati nel SIEM con alerting real-time. Verifica se il finding è un Falso Positivo oppure se i log dell'endpoint/evento specifico mancano nel SIEM.",
+      "avit_summary": "Contraddizione diretta tra il finding (carenza di logging/auditing) e la dichiarazione di log correlati nel SIEM con alerting real-time",
+      "audit_detail": "Finding (Insufficient/No Logging / CWE-778) ↔ Tab 2 (gen_logging_alerting: Log Correlati nel SIEM)"
+    },
+    {
+      "id": "COH-F03B",
+      "scope": "finding_contradiction",
+      "tabs": [3],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 3,
+      "when": {
+        "finding_cwes_any": ["CWE-778"],
+        "finding_keywords_any": ["no auditing or logging", "insufficient logging"],
+        "countermeasure_ids_any": ["CTRL-SIEM"]
+      },
+      "title": "Contraddizione diretta col finding: 'Insufficient / No Logging' vs SIEM attivo in Tab 3",
+      "message": "La vulnerabilità segnala l'assenza o l'insufficienza di logging/auditing, ma in Tab 3 risulta attivo {cms}. Verifica se i log dell'applicazione/evento segnalato arrivano effettivamente al SIEM o se si tratta di copertura parziale.",
+      "avit_summary": "Contraddizione diretta tra il finding (carenza di logging/auditing) e l'attivazione di {cms} in Tab 3",
+      "audit_detail": "Finding (Insufficient/No Logging / CWE-778) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-F04A",
+      "scope": "finding_contradiction",
+      "tabs": [2],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 2,
+      "question_id": "auth_lockout_rate_limit",
+      "when": {
+        "finding_keywords_any": ["account lockout", "automated abuse protections"],
+        "triage_answers_any": [
+          {
+            "question_id": "auth_lockout_rate_limit",
+            "option_labels": ["Lockout & Rate Limiting Rigidi"]
+          }
+        ]
+      },
+      "title": "Contraddizione diretta col finding: carenza Lockout/Rate Limit vs 'Lockout Rigidi'",
+      "message": "La vulnerabilità segnala proprio la mancanza o debolezza di protezioni anti-brute-force/lockout, ma in Tab 2 hai indicato 'Lockout & Rate Limiting Rigidi'. Verifica se il finding è un Falso Positivo / già risolto oppure se la protezione copre solo un perimetro parziale.",
+      "avit_summary": "Contraddizione diretta tra il finding (assenza protezioni lockout/rate limiting) e la dichiarazione di lockout e rate limiting rigidi in triage",
+      "audit_detail": "Finding (Missing Lockout/Rate Limiting) ↔ Tab 2 (auth_lockout_rate_limit: Lockout & Rate Limiting Rigidi)"
+    },
+    {
+      "id": "COH-F04B",
+      "scope": "finding_contradiction",
+      "tabs": [3],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "when": {
+        "finding_keywords_any": ["account lockout", "automated abuse protections"],
+        "countermeasure_ids_any": ["CTRL-RATE-LIMIT"]
+      },
+      "title": "Contraddizione diretta col finding: carenza Lockout/Rate Limit vs Rate Limiting attivo",
+      "message": "La vulnerabilità segnala proprio la mancanza o debolezza di protezioni anti-brute-force/lockout, ma in Tab 3 è attivo {cms}. Se il controllo non protegge realmente l'endpoint vulnerabile, disattivalo in Tab 3; se invece lo blocca, valuta se il finding è un Falso Positivo / già risolto.",
+      "avit_summary": "Contraddizione diretta tra il finding (carenza di protezioni lockout/rate limiting) e l'attivazione di {cms} in Tab 3",
+      "audit_detail": "Finding (Missing Lockout/Rate Limiting) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-F05",
+      "scope": "finding_contradiction",
+      "tabs": [3],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 3,
+      "when": {
+        "finding_keywords_any": ["waf bypass"],
+        "countermeasure_ids_any": ["CTRL-WAF"]
+      },
+      "title": "Contraddizione diretta col finding: 'WAF Bypass' vs WAF attivo in Tab 3",
+      "message": "La vulnerabilità descrive esplicitamente un bypass del WAF, ma in Tab 3 risulta attivo {cms} (impatto mantenuto a 0.0). Il WAF non può mitigare il proprio stesso bypass: verifica se il bypass è stato chiuso o rimuovi il controllo se non rilevante.",
+      "avit_summary": "Contraddizione diretta tra il finding (WAF Bypass) e l'attivazione di {cms} in Tab 3 (impatto 0.0)",
+      "audit_detail": "Finding (WAF Bypass) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-F06",
+      "scope": "finding_contradiction",
+      "tabs": [3],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "when": {
+        "finding_keywords_any": ["content security policy"],
+        "countermeasure_ids_any": ["CTRL-CSP"]
+      },
+      "title": "Contraddizione diretta col finding: 'CSP Misconfiguration' vs CSP attiva in Tab 3",
+      "message": "La vulnerabilità segnala proprio una configurazione assente o debole della Content Security Policy, ma in Tab 3 è attiva {cms}. Se la CSP è configurata in modo errato sull'endpoint in scope, disattivala in Tab 3; se invece è già stata corretta, valuta un Falso Positivo / già risolto.",
+      "avit_summary": "Contraddizione diretta tra il finding (CSP assente o mal configurata) e l'attivazione di {cms} in Tab 3",
+      "audit_detail": "Finding (CSP Configuration/Misconfiguration) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-F07",
+      "scope": "finding_contradiction",
+      "tabs": [3],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "when": {
+        "finding_keywords_any": [
+          "outbound security group",
+          "insufficiently restrictive egress",
+          "missing segregation control"
+        ],
+        "countermeasure_ids_any": ["CTRL-NET-SEG"]
+      },
+      "title": "Contraddizione diretta col finding: carenza Segmentazione/Egress vs Network Segmentation",
+      "message": "La vulnerabilità segnala proprio l'assenza di segmentazione di rete o di filtri egress/outbound, ma in Tab 3 risulta attiva {cms}. Verifica se il controllo copre un segmento diverso da quello vulnerabile o se il finding è già risolto.",
+      "avit_summary": "Contraddizione diretta tra il finding (carenza di segmentazione/filtri egress) e l'attivazione di {cms} in Tab 3",
+      "audit_detail": "Finding (Missing Segregation/Egress) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-F08",
+      "scope": "finding_contradiction",
+      "tabs": [3],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "when": {
+        "finding_keywords_any": ["missing hardening control"],
+        "countermeasure_ids_any": ["CTRL-HARDENING"]
+      },
+      "title": "Contraddizione diretta col finding: 'Missing Hardening Control' vs Hardening attivo",
+      "message": "La vulnerabilità segnala proprio l'assenza di controlli di hardening, ma in Tab 3 è attiva {cms}. Disattiva il controllo in Tab 3 se l'hardening è carente sull'asset in scope, oppure verifica se il finding è un Falso Positivo / già risolto.",
+      "avit_summary": "Contraddizione diretta tra il finding (assenza controlli di hardening) e l'attivazione di {cms} in Tab 3",
+      "audit_detail": "Finding (Missing Hardening Control) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-F09",
+      "scope": "finding_contradiction",
+      "tabs": [3],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "when": {
+        "finding_keywords_any": [
+          "clear text data transmission",
+          "unencrypted service used",
+          "unencrypted http",
+          "weak tls configuration",
+          "cookie without secure",
+          "hsts) header not used"
+        ],
+        "countermeasure_ids_any": ["CTRL-ENC-TRANSIT"]
+      },
+      "title": "Contraddizione diretta col finding: traffico in chiaro / TLS debole vs Cifratura in Transit",
+      "message": "La vulnerabilità segnala traffico non cifrato, TLS debole o assenza di Secure/HSTS, ma in Tab 3 è attiva {cms}. Se il canale vulnerabile non è protetto da TLS 1.2+/mTLS hardened, disattiva il controllo in Tab 3; se invece è protetto, verifica un eventuale Falso Positivo o perimetro parziale.",
+      "avit_summary": "Contraddizione diretta tra il finding (cifratura in transito assente o debole) e l'attivazione di {cms} in Tab 3",
+      "audit_detail": "Finding (Unencrypted/Weak TLS) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-F10",
+      "scope": "finding_contradiction",
+      "tabs": [3],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "when": {
+        "finding_keywords_any": [
+          "unencrypted logs",
+          "missing application-level encryption",
+          "secrets in plain text",
+          "insecure password storage"
+        ],
+        "countermeasure_ids_any": ["CTRL-ENC-REST"]
+      },
+      "title": "Contraddizione diretta col finding: dati/log non cifrati vs Cifratura at Rest attiva",
+      "message": "La vulnerabilità segnala proprio dati, log o segreti memorizzati in chiaro senza cifratura adeguata, ma in Tab 3 è attiva {cms}. Disattiva il controllo in Tab 3 se i dati segnalati non sono cifrati, oppure verifica un eventuale Falso Positivo / copertura parziale.",
+      "avit_summary": "Contraddizione diretta tra il finding (dati/segreti archiviati in chiaro) e l'attivazione di {cms} in Tab 3",
+      "audit_detail": "Finding (Unencrypted/Plaintext Storage) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-F11",
+      "scope": "finding_contradiction",
+      "tabs": [3],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 3,
+      "when": {
+        "finding_keywords_any": [
+          "signing not in use",
+          "missing signature verification",
+          "mac not in use",
+          "signing and encryption not in use"
+        ],
+        "countermeasure_ids_any": ["CTRL-DIG-SIGN"]
+      },
+      "title": "Contraddizione diretta col finding: firma/MAC assente vs Firma Digitale / JWT Validation",
+      "message": "La vulnerabilità segnala proprio l'assenza di firma crittografica o di verifica della firma/MAC, ma in Tab 3 è attiva {cms}. Se la verifica manca sui messaggi/token in scope, disattiva il controllo in Tab 3; se invece è già attiva, verifica un Falso Positivo / perimetro parziale.",
+      "avit_summary": "Contraddizione diretta tra il finding (firma digitale o verifica MAC assente) e l'attivazione di {cms} in Tab 3",
+      "audit_detail": "Finding (Missing Signature/MAC) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-F12",
+      "scope": "finding_contradiction",
+      "tabs": [2],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 2,
+      "question_id": "ssrf_imds_access",
+      "when": {
+        "finding_keywords_any": ["insecure aws imds"],
+        "triage_answers_any": [
+          {
+            "question_id": "ssrf_imds_access",
+            "option_labels": [
+              "IMDSv2 Obbligatorio (Token Required) o IMDS Disabilitato",
+              "Ambiente On-Premise / Nessun Metadata Service"
+            ]
+          }
+        ]
+      },
+      "title": "Contraddizione diretta col finding: 'Insecure AWS IMDS' vs IMDSv2/Assenza IMDS",
+      "message": "La vulnerabilità segnala una configurazione AWS IMDS insicura, ma in Tab 2 hai indicato IMDSv2 obbligatorio, IMDS disabilitato o ambiente On-Premise. Se il controllo è effettivamente applicato sull'istanza in scope, valuta la contestazione come Falso Positivo / già risolto oppure motiva il perimetro parziale.",
+      "avit_summary": "Contraddizione diretta tra il finding (configurazione AWS IMDS insicura) e la dichiarazione di IMDSv2 obbligatorio o assenza di IMDS in triage",
+      "audit_detail": "Finding (Insecure AWS IMDS) ↔ Tab 2 (ssrf_imds_access: IMDSv2/Disabilitato/On-Premise)"
     }
   ]
 }
