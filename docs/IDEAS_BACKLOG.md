@@ -46,7 +46,7 @@
 |---|---|---|---|---|---|---|
 | `IDEA-09` | **Espansione Famiglie Domande Triage (Tab 2)**: CSRF, IDOR, RCE, TLS, Secrets | `P2` | `S` | — | `Inbox` | `backend/data/technical_triage_questions.json`, `tests.py` |
 | `IDEA-11` | **Refactor Modulare di `App.vue`** (componenti separati per Tab) | `P2` | `M` | — | `Pronta` | `frontend/src/App.vue`, `frontend/src/components/*` |
-| `IDEA-12` | **Hardening Pre-Produzione `settings.py`** (env var per `DEBUG`, `SECRET_KEY`, `CORS`) | `P3` | `S` | — | `Pronta` | `backend/config/settings.py`, `docker-compose.yml` |
+| `IDEA-12` | **Hardening Pre-Produzione `settings.py`** (env var per `DEBUG`, `SECRET_KEY`, `CORS`) | `P3` | `S` | — | `In Verifica sul Campo` | `backend/config/settings.py`, `docker-compose.yml` |
 
 *(Idee già `Validata`: `IDEA-07`, `IDEA-08`, `IDEA-10`, `IDEA-15`, `IDEA-16`, `IDEA-18` → archiviate in [`docs/archive/IDEAS_DONE.md`](./archive/IDEAS_DONE.md).)*
 

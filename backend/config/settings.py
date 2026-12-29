@@ -1,11 +1,41 @@
 
+import os
+import sys
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = 'django-insecure-test-key'
-DEBUG = True
-ALLOWED_HOSTS = ['*']
+
+def _env_bool(name, default=False):
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_list(name, default):
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return list(default)
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+DEBUG = _env_bool("DJANGO_DEBUG", default=False)
+_is_test_run = "test" in sys.argv
+_secret_key = os.environ.get("DJANGO_SECRET_KEY", "").strip()
+if not _secret_key:
+    if DEBUG or _is_test_run:
+        _secret_key = "django-insecure-local-dev-only"
+    else:
+        raise RuntimeError(
+            "DJANGO_SECRET_KEY environment variable is required when DJANGO_DEBUG is False"
+        )
+SECRET_KEY = _secret_key
+
+ALLOWED_HOSTS = _env_list(
+    "DJANGO_ALLOWED_HOSTS",
+    default=["localhost", "127.0.0.1", "testserver", "backend"],
+)
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -30,7 +60,11 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
-CORS_ALLOW_ALL_ORIGINS = True
+CORS_ALLOW_ALL_ORIGINS = False
+CORS_ALLOWED_ORIGINS = _env_list(
+    "DJANGO_CORS_ALLOWED_ORIGINS",
+    default=["http://localhost:5173", "http://127.0.0.1:5173"],
+)
 ROOT_URLCONF = 'config.urls'
 
 TEMPLATES = [

@@ -3235,3 +3235,11 @@ class PriorityMatrixTests(SimpleTestCase):
 
         for forbidden in ("v-html", "CTRL-"):
             self.assertNotIn(forbidden, source)
+
+    def test_idea12_settings_hardening_defaults(self):
+        """TC-SEC-03: IDEA-12 — settings.py usa env var con default sicuri (DEBUG=False, no wildcard ALLOWED_HOSTS/CORS)."""
+        from django.conf import settings
+        self.assertFalse(settings.DEBUG)
+        self.assertFalse(settings.CORS_ALLOW_ALL_ORIGINS)
+        self.assertNotIn("*", settings.ALLOWED_HOSTS)
+        self.assertIn("http://localhost:5173", settings.CORS_ALLOWED_ORIGINS)
