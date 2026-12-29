@@ -609,14 +609,17 @@
         "triage_answers_any": [
           {
             "question_id": "xss_cookie_flags",
-            "option_labels": ["HttpOnly e Secure Attivi"]
+            "option_labels": [
+              "HttpOnly e Secure Attivi",
+              "Architettura Token-Based con Refresh Token protetto"
+            ]
           }
         ]
       },
-      "title": "Contraddizione diretta col finding: 'Cookie Without HttpOnly' vs 'HttpOnly Attivi'",
-      "message": "La vulnerabilità segnala proprio l'assenza del flag HttpOnly sul cookie, ma in Tab 2 hai indicato 'HttpOnly e Secure Attivi' (impatto mantenuto a 0.0). Se il flag è effettivamente attivo sul cookie in scope, valuta la contestazione come Falso Positivo / già risolto; se riguarda un altro cookie, specifica il perimetro parziale.",
-      "avit_summary": "Contraddizione diretta tra il finding (assenza attributo HttpOnly) e la dichiarazione in triage di flag HttpOnly attivo (impatto 0.0)",
-      "audit_detail": "Finding (Cookie Without HttpOnly) ↔ Tab 2 (xss_cookie_flags: HttpOnly e Secure Attivi)"
+      "title": "Contraddizione diretta col finding: 'Cookie Without HttpOnly' vs cookie protetti con HttpOnly",
+      "message": "La vulnerabilità segnala proprio l'assenza del flag HttpOnly sul cookie, ma in Tab 2 hai selezionato un'opzione che presuppone cookie/refresh token confinati in HttpOnly (impatto mantenuto a 0.0). Se il flag è effettivamente attivo sul cookie in scope, valuta la contestazione come Falso Positivo / già risolto; se riguarda un altro cookie, specifica il perimetro parziale.",
+      "avit_summary": "Contraddizione diretta tra il finding (assenza attributo HttpOnly) e la dichiarazione in triage di protezione basata su cookie HttpOnly (impatto 0.0)",
+      "audit_detail": "Finding (Cookie Without HttpOnly) ↔ Tab 2 (xss_cookie_flags: HttpOnly Attivi / Refresh Token in HttpOnly)"
     },
     {
       "id": "COH-F02A",

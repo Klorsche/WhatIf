@@ -4315,19 +4315,20 @@ class AuthoritativePertinenceTests(SimpleTestCase):
 
     def test_finding_contradiction_rules_explicit_cases(self):
         """TC-PERT-11: Explicit finding-contradiction rules (COH-F01..F12) fire even on 0.0-excluded items without false alarms on orthogonal controls."""
-        # 1. Cookie Without HttpOnly + HttpOnly Attivi -> COH-F01 fires, impact stays 0.0, reduces_risk_warning=False
+        # 1. Cookie Without HttpOnly + HttpOnly Attivi / Token-Based Refresh Token HttpOnly -> COH-F01 fires, impact stays 0.0, reduces_risk_warning=False
         cookie = self._vuln("Cookie Without HttpOnly Attribute")
-        res_cookie = calculate_real_risk(
-            cookie["cvss_vector"],
-            [],
-            {"xss_cookie_flags": {"label": "HttpOnly e Secure Attivi"}},
-            vulnerability_id=self._vid(cookie),
-        )
-        self.assertEqual(res_cookie["real_risk_score"], res_cookie["original_score"])
-        cookie_w = {w["id"]: w for w in res_cookie["coherence_warnings"]}
-        self.assertIn("COH-F01", cookie_w)
-        self.assertEqual(cookie_w["COH-F01"]["scope"], "finding_contradiction")
-        self.assertFalse(cookie_w["COH-F01"]["reduces_risk_warning"])
+        for opt_lbl in ("HttpOnly e Secure Attivi", "Architettura Token-Based con Refresh Token protetto"):
+            res_cookie = calculate_real_risk(
+                cookie["cvss_vector"],
+                [],
+                {"xss_cookie_flags": {"label": opt_lbl}},
+                vulnerability_id=self._vid(cookie),
+            )
+            self.assertEqual(res_cookie["real_risk_score"], res_cookie["original_score"], opt_lbl)
+            cookie_w = {w["id"]: w for w in res_cookie["coherence_warnings"]}
+            self.assertIn("COH-F01", cookie_w, opt_lbl)
+            self.assertEqual(cookie_w["COH-F01"]["scope"], "finding_contradiction")
+            self.assertFalse(cookie_w["COH-F01"]["reduces_risk_warning"])
 
         # 2. Missing MFA (CWE-308) + MFA Obbligatorio / CTRL-MFA -> COH-F02A & COH-F02B fire (0.0 impact); Nessun MFA -> NO COH-F02A
         missing_mfa = self._vuln("Missing MFA for Privileged Cloud Accounts")
