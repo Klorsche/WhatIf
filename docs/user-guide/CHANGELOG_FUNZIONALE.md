@@ -102,6 +102,28 @@ Le fondamenta del tool garantiscono valutazioni trasparenti, difendibili e pront
 
 ---
 
+## `IDEA-18` — UI Priority-First, Note AVIT per ServiceNow, Linguaggio Parlante & Policy VPN *(Validata — 29/12/2026)*
+
+### Quale problema operativo risolve
+Durante i tavoli di condivisione e il successivo aggiornamento di ServiceNow, mostrare il punteggio *Contextualized* e le sigle tecniche Environmental in primo piano poteva generare confusione con i campi **Base Score** ufficiali dell'AVIT. Inoltre, i PM dovevano filtrare a mano cosa copiare nelle note operative e cosa tenere solo per audit interno.
+
+### Cosa è stato migliorato (in parole semplici)
+- **Gerarchia Priority-First nell'intestazione e in `4. Sintesi & Verbale`**: ora al centro c'è subito la **`Priorità Risultante`** (es. `P2 - High Priority`) insieme allo stato sintetico del contesto (*Mitigata dal contesto*, *Aggravata dal contesto* o *Allineata al Base CVSS*) e al **`Base CVSS (ServiceNow)`** ben distinto. L'indice contestuale resta visibile in modo discreto nell'intestazione come pillola di audit (*`Indice Contestuale (Audit)`*, con promemoria *"non copiare sul Base Score di ServiceNow"*).
+- **Pulsante primario `Copia Note AVIT`**: presente sia nella barra dei Tab sia in **`4. Sintesi & Verbale`** (con anteprima **`Note Giustificative per AVIT (ServiceNow)`**). Copia un testo semplice, pulito e pronto da incollare direttamente nelle note dell'AVIT su ServiceNow, **senza** punteggio *Contextualized*, delta o sigle tecniche che possano confondere i campi Base Score.
+- **Linguaggio parlante al posto delle sigle criptiche Environmental**: in **`2. Domande Triage Ingegneria`**, **`3. Contromisure Pertinenti`** e **`4. Sintesi & Verbale`** non compaiono più in primo piano le vecchie sigle tecniche. Al loro posto trovi frasi chiare che spiegano subito il verso (*Mitiga* / *Aggrava il contesto*) e su quali voci del Base Score incide quel fattore.
+- **Pannello collassabile `Dettaglio Tecnico & Audit CVSS`** *(chiuso di default in `4. Sintesi & Verbale`)*: quando serve approfondire per audit interno, Jira o Confluence, basta aprirlo per consultare l'indice contestuale, i delta scomposti, i vettori tecnici e gli effetti raw, oppure cliccare **`Copia Verbale Tecnico completo`**.
+- **Esempi operativi associati 1:1 alla label Fastweb scelta**: in **`1. Profilazione & CVSS`**, aprendo **`Esempi operativi di riferimento`**, trovi in evidenza gli esempi specifici della label Fastweb selezionata (con contatore `specifici / totali`). Tutti gli altri esempi della stessa fascia CVSS restano sempre consultabili subito sotto nella sezione ***"Altri esempi della stessa fascia CVSS"***.
+- **Policy Fastweb su VPN Corporate (`AV:A`)**: selezionando **`Adjacent` → `VPN`** in **`1. Profilazione & CVSS`**, al posto dell'avviso giallo di cautela compare una **nota informativa blu** che conferma la policy aziendale: la VPN Corporate è classificata come **`AV:A`** in quanto protetta da MFA obbligatorio e strumenti aziendali gestiti (con promemoria di verificare comunque eventuali controlli applicativi o di microsegmentazione aggiuntivi).
+
+### Come provarlo subito
+1. Seleziona una vulnerabilità in **`1. Profilazione & CVSS`** (es. `SQL Injection`).
+2. In **`AV`** scegli **`Adjacent` → `VPN`**: vedrai la **nota informativa blu** della policy Fastweb su VPN Corporate.
+3. Apri **`Esempi operativi di riferimento`** sotto **`AV`**: in alto vedi gli esempi specifici per **`VPN`**, e sotto ***"Altri esempi della stessa fascia CVSS"*** trovi quelli delle altre label adiacenti.
+4. Passa a **`2. Domande Triage Ingegneria`** e **`3. Contromisure Pertinenti`**: osserva che sulle risposte e sulle contromisure compaiono frasi leggibili al posto delle sigle tecniche.
+5. Vai a **`4. Sintesi & Verbale`**: verifica la priorità in primo piano, l'anteprima **`Note Giustificative per AVIT (ServiceNow)`** e il pulsante **`Copia Note AVIT`**. Per i vettori di audit e il pulsante **`Copia Verbale Tecnico completo`**, espandi **`Dettaglio Tecnico & Audit CVSS`**.
+
+---
+
 ## Prossimi passi in roadmap *(non ancora attivi)*
 
 Tra le idee già censite nel backlog (non ancora rilasciate in questa versione) ci sono:

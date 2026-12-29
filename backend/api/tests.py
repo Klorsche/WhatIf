@@ -24,6 +24,7 @@ from api.engine import (
     is_valid_cvss3_vector,
     load_countermeasures_map,
     load_cvss_submetrics,
+    load_triage_questions_map,
     normalize_cwe_id,
     normalize_fastweb_submetric_key,
     repair_mojibake,
@@ -816,9 +817,9 @@ class DataIntegrityTests(SimpleTestCase):
                     cm_mods = (cm_by_id[cid].get("cvss_impact") or {}).get("modified_metrics") or {}
                     if cid == "CTRL-NET-SEG" and sm_metric == "AV" and sm_val in ("A", "L", "P"):
                         self.assertIn(
-                            "MAC:H",
+                            "Attack Complexity",
                             reason,
-                            f"CTRL-NET-SEG already_considered on {sm_id} must explicitly clarify MAC:H in reason",
+                            f"CTRL-NET-SEG already_considered on {sm_id} must explicitly clarify Attack Complexity in reason",
                         )
                     else:
                         for mod_key, target_val in cm_mods.items():
@@ -849,6 +850,185 @@ class DataIntegrityTests(SimpleTestCase):
                 raw_lower,
                 f"Forbidden lexical term {forbidden!r} found in cvss_submetrics.json",
             )
+
+    def test_idea18_reference_mappings_vpn_policy_and_linguistic_hygiene(self):
+        """TC-DATA-10: Validate IDEA-18 1:1 reference_examples mapping, VPN AV:A policy, domain_note_severity coherence, and recursive linguistic hygiene across all 3 JSONs."""
+        with SUBMETRICS_FILE.open("r", encoding="utf-8") as f:
+            sm_data = json.load(f)
+        with (DATA_DIR / "technical_triage_questions.json").open("r", encoding="utf-8") as f:
+            tq_data = json.load(f)
+        with (DATA_DIR / "countermeasures.json").open("r", encoding="utf-8") as f:
+            cm_data = json.load(f)
+
+        flat_subs = sm_data.get("flat_submetrics", [])
+        subs_by_id = sm_data.get("submetrics_by_id", {})
+        flat_refs = sm_data.get("flat_reference_examples", [])
+        refs_by_id = sm_data.get("reference_examples_by_id", {})
+
+        self.assertEqual(len(flat_subs), 42)
+        self.assertEqual(len(subs_by_id), 42)
+        self.assertEqual(len(flat_refs), 39)
+        self.assertEqual(len(refs_by_id), 39)
+
+        # Exact synchronization across metrics <-> flat_* <-> *_by_id
+        metrics_dict = sm_data.get("metrics", {})
+        nested_subs = []
+        nested_refs = []
+        for metric_key in REQUIRED_BASE_METRICS:
+            values_map = metrics_dict[metric_key]["values"]
+            for val_obj in values_map.values():
+                nested_subs.extend(val_obj.get("submetrics", []))
+                nested_refs.extend(val_obj.get("reference_examples", []))
+
+        self.assertEqual(nested_subs, flat_subs)
+        self.assertEqual(nested_refs, flat_refs)
+        self.assertEqual(set(subs_by_id.keys()), {s["id"] for s in flat_subs})
+        self.assertEqual(set(refs_by_id.keys()), {r["id"] for r in flat_refs})
+        for s in flat_subs:
+            self.assertEqual(subs_by_id[s["id"]], s)
+        for r in flat_refs:
+            self.assertEqual(refs_by_id[r["id"]], r)
+
+        # 1:1 association of all 39 reference_examples -> Fastweb submetrics + strict isolation
+        for ref in flat_refs:
+            ref_id = ref["id"]
+            ref_metric = ref["metric"]
+            ref_val = ref["cvss_value"]
+
+            fw_id = ref.get("fastweb_submetric_id")
+            self.assertTrue(
+                isinstance(fw_id, str) and fw_id in subs_by_id,
+                f"Reference example {ref_id} has invalid fastweb_submetric_id: {fw_id!r}",
+            )
+            target_sm = subs_by_id[fw_id]
+            self.assertEqual(
+                (target_sm["metric"], target_sm["cvss_value"]),
+                (ref_metric, ref_val),
+                f"Metric/value mismatch on {ref_id} -> {fw_id}",
+            )
+
+            also_ids = ref.get("also_applies_to_submetric_ids")
+            self.assertIsInstance(
+                also_ids,
+                list,
+                f"Reference example {ref_id} must define also_applies_to_submetric_ids list",
+            )
+            self.assertEqual(
+                len(also_ids),
+                len(set(also_ids)),
+                f"Duplicate IDs in also_applies_to_submetric_ids on {ref_id}: {also_ids}",
+            )
+            self.assertNotIn(
+                fw_id,
+                also_ids,
+                f"also_applies_to_submetric_ids on {ref_id} must be disjoint from fastweb_submetric_id {fw_id}",
+            )
+            for aid in also_ids:
+                self.assertTrue(
+                    isinstance(aid, str) and aid in subs_by_id,
+                    f"Reference example {ref_id} has unknown also_applies_to_submetric_ids entry: {aid!r}",
+                )
+                also_sm = subs_by_id[aid]
+                self.assertEqual(
+                    (also_sm["metric"], also_sm["cvss_value"]),
+                    (ref_metric, ref_val),
+                    f"Metric/value mismatch on {ref_id} also_applies_to {aid}",
+                )
+
+            self.assertIsNone(
+                resolve_fastweb_submetric(ref_metric, ref["label"]),
+                f"resolve_fastweb_submetric must return None for reference_example label {ref['label']!r}",
+            )
+            self.assertIsNone(
+                resolve_fastweb_submetric(ref_metric, ref_id),
+                f"resolve_fastweb_submetric must return None for reference_example id {ref_id!r}",
+            )
+
+        # Policy VPN Corporate AV:A + domain_note_severity coherence on all 42 submetrics
+        vpn_sm = subs_by_id["FW_AV_A_VPN"]
+        self.assertEqual(vpn_sm.get("domain_note_severity"), "info")
+        vpn_note = vpn_sm.get("domain_note") or ""
+        self.assertIn("MFA", vpn_note)
+        self.assertIn("strumenti aziendali", vpn_note.lower())
+        self.assertNotIn("AV:N", vpn_note)
+
+        # OBS-02: FW_AV_A_VPN.triage_guidance distinguishes app/SSO MFA from VPN concentrator MFA
+        vpn_tg = vpn_sm.get("triage_guidance") or {}
+        vpn_q_reasons = {
+            q.get("question_id"): q.get("reason", "")
+            for q in vpn_tg.get("questions", [])
+        }
+        vpn_cm_reasons = {
+            c.get("countermeasure_id"): c.get("reason", "")
+            for c in vpn_tg.get("countermeasures", [])
+        }
+        self.assertIn("auth_mfa_enforced", vpn_q_reasons)
+        self.assertIn("CTRL-MFA", vpn_cm_reasons)
+        for label, reason_text in (
+            ("FW_AV_A_VPN.triage_guidance.questions[auth_mfa_enforced]", vpn_q_reasons["auth_mfa_enforced"]),
+            ("FW_AV_A_VPN.triage_guidance.countermeasures[CTRL-MFA]", vpn_cm_reasons["CTRL-MFA"]),
+        ):
+            self.assertIn("applicativo", reason_text.lower(), f"Missing app MFA reference in {label}")
+            self.assertIn("SSO", reason_text, f"Missing SSO reference in {label}")
+            self.assertIn(
+                "distinto dalla MFA del concentratore VPN",
+                reason_text,
+                f"Missing VPN concentrator distinction in {label}",
+            )
+            self.assertNotIn(
+                "o sul concentratore VPN",
+                reason_text,
+                f"Legacy phrasing 'o sul concentratore VPN' found in {label}",
+            )
+
+        for sm in flat_subs:
+            dn = sm.get("domain_note")
+            sev = sm.get("domain_note_severity")
+            if dn is not None:
+                self.assertTrue(
+                    isinstance(dn, str) and dn.strip(),
+                    f"Non-null domain_note must be non-empty string on {sm['id']}",
+                )
+                self.assertIn(
+                    sev,
+                    ("info", "warning"),
+                    f"Invalid domain_note_severity {sev!r} on {sm['id']}",
+                )
+            else:
+                self.assertIsNone(
+                    sev,
+                    f"domain_note_severity must be None when domain_note is None on {sm['id']}",
+                )
+
+        # Recursive linguistic hygiene across cvss_submetrics, technical_triage_questions, countermeasures
+        env_sig_re = re.compile(r"\b(?:MAV|MAC|MPR|MUI|MS|MC|MI|MA|CR|IR|AR)\b")
+        forbidden_ci_re = re.compile(
+            r"(?:double[\s-]?counting|doppi[aeo]\s+(?:riduzion[ei]|scont[io])|CVSS Environmental|Vettore Ambientale|\bTab\s+[1-4]\b)",
+            re.IGNORECASE,
+        )
+
+        def _walk_strings(node, path, filename):
+            if isinstance(node, str):
+                self.assertIsNone(
+                    env_sig_re.search(node),
+                    f"Environmental acronym found in {filename} at {path}: {node!r}",
+                )
+                self.assertIsNone(
+                    forbidden_ci_re.search(node),
+                    f"Forbidden jargon found in {filename} at {path}: {node!r}",
+                )
+            elif isinstance(node, list):
+                for idx, item in enumerate(node):
+                    _walk_strings(item, f"{path}[{idx}]", filename)
+            elif isinstance(node, dict):
+                for k, v in node.items():
+                    if k == "modified_metrics":
+                        continue
+                    _walk_strings(v, f"{path}.{k}", filename)
+
+        _walk_strings(sm_data, "root", "cvss_submetrics.json")
+        _walk_strings(tq_data, "root", "technical_triage_questions.json")
+        _walk_strings(cm_data, "root", "countermeasures.json")
 
 
 class EngineUnitTests(SimpleTestCase):
@@ -1514,6 +1694,305 @@ class EngineUnitTests(SimpleTestCase):
             "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
         )
         self.assertEqual(unknown_with_fb["resolution_sources"]["AV"], "fallback_vector")
+
+    def test_plain_language_context_descriptors_api_and_invariance(self):
+        """TC-ENG-13: Validate plain_effect, context_direction, effect_status, affected_base_metrics on GET /api/data/ and POST /api/calculate/, cache immutability, and CVSS score invariance."""
+        import copy
+
+        client = APIClient()
+        env_sig_re = re.compile(r"\b(?:MAV|MAC|MPR|MUI|MS|MC|MI|MA|CR|IR|AR)\b")
+
+        # Snapshot in-memory caches before API requests to verify zero mutation
+        cm_cache_before = copy.deepcopy(load_countermeasures_map())
+        tq_cache_before = copy.deepcopy(load_triage_questions_map())
+
+        data_resp_1 = client.get("/api/data/")
+        data_resp_2 = client.get("/api/data/")
+        self.assertEqual(data_resp_1.status_code, 200)
+        self.assertEqual(data_resp_2.status_code, 200)
+
+        body_1 = data_resp_1.json()
+        body_2 = data_resp_2.json()
+        self.assertEqual(body_1["countermeasures"], body_2["countermeasures"])
+        self.assertEqual(
+            body_1["technical_triage_questions"],
+            body_2["technical_triage_questions"],
+        )
+
+        def _assert_plain_fields(entry, label):
+            for key in ("plain_effect", "context_direction", "effect_status", "affected_base_metrics"):
+                self.assertIn(key, entry, f"Missing {key} on {label}")
+            self.assertIsInstance(entry["plain_effect"], str)
+            self.assertTrue(entry["plain_effect"].strip(), f"Empty plain_effect on {label}")
+            self.assertIsNone(
+                env_sig_re.search(entry["plain_effect"]),
+                f"Environmental acronym in plain_effect of {label}: {entry['plain_effect']!r}",
+            )
+            self.assertIsInstance(entry["context_direction"], str)
+            self.assertIsInstance(entry["effect_status"], str)
+            self.assertIsInstance(entry["affected_base_metrics"], list)
+
+        cms_by_id = {}
+        for cm in body_1["countermeasures"]:
+            _assert_plain_fields(cm, f"CM {cm.get('id')}")
+            cms_by_id[cm["id"]] = cm
+
+        self.assertEqual(cms_by_id["CTRL-WAF"]["context_direction"], "mitigating")
+        self.assertEqual(cms_by_id["CTRL-WAF"]["affected_base_metrics"], ["AC", "A"])
+        self.assertIn("Attack Complexity (AC)", cms_by_id["CTRL-WAF"]["plain_effect"])
+        self.assertIn("Availability (A)", cms_by_id["CTRL-WAF"]["plain_effect"])
+        self.assertEqual(cms_by_id["CTRL-SIEM"]["context_direction"], "detective")
+        self.assertEqual(cms_by_id["CTRL-SIEM"]["affected_base_metrics"], [])
+
+        for fam_key, fam in body_1["technical_triage_questions"]["families"].items():
+            for q in fam.get("questions", []):
+                for opt in q.get("options", []):
+                    _assert_plain_fields(opt, f"{fam_key}/{q['id']}/{opt.get('label')}")
+
+        # 1. Preventive multi-metrica (CTRL-WAF on XSS with AC:L and A:H -> AC and A)
+        res_waf = client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:H",
+                "active_countermeasures": ["CTRL-WAF"],
+            },
+            format="json",
+        )
+        self.assertEqual(res_waf.status_code, 200)
+        waf_data = res_waf.json()
+        waf_mit = waf_data["applied_mitigations"][0]
+        _assert_plain_fields(waf_mit, "POST CTRL-WAF")
+        self.assertIn("Mitiga il contesto", waf_mit["plain_effect"])
+        self.assertIn("Attack Complexity (AC)", waf_mit["plain_effect"])
+        self.assertIn("Availability (A)", waf_mit["plain_effect"])
+        self.assertEqual(waf_mit["context_direction"], "mitigating")
+        self.assertEqual(waf_mit["effect_status"], "effective")
+        self.assertEqual(waf_mit["affected_base_metrics"], ["AC", "A"])
+        self.assertIn("/MAC:H/MA:L", waf_data["modified_vector"])
+        self.assertLess(waf_data["real_risk_score"], waf_data["original_score"])
+
+        # 2. Detective (CTRL-SIEM + CTRL-EDR)
+        res_det = client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+                "active_countermeasures": ["CTRL-SIEM", "CTRL-EDR"],
+            },
+            format="json",
+        )
+        self.assertEqual(res_det.status_code, 200)
+        det_data = res_det.json()
+        self.assertEqual(det_data["real_risk_score"], det_data["original_score"])
+        self.assertEqual(det_data["real_risk_score"], 9.8)
+        for m in det_data["applied_mitigations"]:
+            _assert_plain_fields(m, f"POST {m['countermeasure']}")
+            self.assertEqual(m["context_direction"], "detective")
+            self.assertEqual(m["effect_status"], "operational_only")
+            self.assertEqual(m["affected_base_metrics"], [])
+
+        # 3. Aggravante multi-metrica (ssrf_imds_access -> IMDSv1 Abilitato: S and C)
+        res_ssrf = client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+                "active_countermeasures": [],
+                "technical_answers": {
+                    "ssrf_imds_access": {"label": "IMDSv1 Abilitato (Richieste GET senza Header)"}
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(res_ssrf.status_code, 200)
+        ssrf_data = res_ssrf.json()
+        ssrf_factor = ssrf_data["applied_triage_factors"][0]
+        _assert_plain_fields(ssrf_factor, "POST ssrf_imds_access")
+        self.assertEqual(ssrf_factor["context_direction"], "aggravating")
+        self.assertEqual(ssrf_factor["effect_status"], "effective")
+        self.assertIn("S", ssrf_factor["affected_base_metrics"])
+        self.assertIn("C", ssrf_factor["affected_base_metrics"])
+        self.assertGreater(ssrf_data["aggravated_score"], ssrf_data["original_score"])
+
+        # 4. Aggravante con CR (sqli_data_exposure -> Credenziali/PII: MC+CR deduplicated)
+        res_sqli = client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+                "active_countermeasures": [],
+                "technical_answers": {
+                    "sqli_data_exposure": {"label": "Credenziali, Password Hash o PII Regolamentate"}
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(res_sqli.status_code, 200)
+        sqli_data = res_sqli.json()
+        sqli_factor = sqli_data["applied_triage_factors"][0]
+        _assert_plain_fields(sqli_factor, "POST sqli_data_exposure")
+        self.assertEqual(sqli_factor["context_direction"], "aggravating")
+        self.assertEqual(sqli_factor["affected_base_metrics"], ["C"])
+        self.assertIn("Confidentiality (C) e criticità dei dati", sqli_factor["plain_effect"])
+        self.assertEqual(sqli_factor["plain_effect"].count("Confidentiality"), 1)
+        self.assertEqual(sqli_data["aggravated_score"], 9.6)
+
+        # 5. Aggravante operativo MTTD (gen_logging_alerting -> Nessun Log dei Tentativi Falliti)
+        res_mttd = client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+                "active_countermeasures": [],
+                "technical_answers": {
+                    "gen_logging_alerting": {"label": "Nessun Log dei Tentativi Falliti"}
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(res_mttd.status_code, 200)
+        mttd_data = res_mttd.json()
+        mttd_factor = mttd_data["applied_triage_factors"][0]
+        _assert_plain_fields(mttd_factor, "POST gen_logging_alerting")
+        self.assertEqual(mttd_factor["context_direction"], "aggravating_operational")
+        self.assertEqual(mttd_factor["effect_status"], "operational_only")
+        self.assertEqual(mttd_factor["affected_base_metrics"], [])
+        self.assertEqual(mttd_data["triage_aggravation_delta"], 0.0)
+
+        # 6. Mitigante con linked_countermeasures attivo vs disattivato
+        mfa_payload_base = {
+            "cvss_vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+            "technical_answers": {
+                "auth_mfa_enforced": {"label": "MFA Obbligatorio su Tutti gli Utenti"}
+            },
+        }
+        res_mfa_on = client.post(
+            "/api/calculate/",
+            {**mfa_payload_base, "active_countermeasures": ["CTRL-MFA"]},
+            format="json",
+        )
+        res_mfa_off = client.post(
+            "/api/calculate/",
+            {**mfa_payload_base, "active_countermeasures": []},
+            format="json",
+        )
+        self.assertEqual(res_mfa_on.status_code, 200)
+        self.assertEqual(res_mfa_off.status_code, 200)
+
+        mfa_on_data = res_mfa_on.json()
+        mfa_off_data = res_mfa_off.json()
+        mfa_on_factor = mfa_on_data["applied_triage_factors"][0]
+        mfa_off_factor = mfa_off_data["applied_triage_factors"][0]
+        _assert_plain_fields(mfa_on_factor, "POST auth_mfa_enforced ON")
+        _assert_plain_fields(mfa_off_factor, "POST auth_mfa_enforced OFF")
+        self.assertEqual(mfa_on_factor["effect_status"], "effective")
+        self.assertEqual(mfa_on_factor["context_direction"], "mitigating")
+        self.assertEqual(mfa_on_factor["affected_base_metrics"], ["AC"])
+        self.assertEqual(mfa_on_data["real_risk_score"], 3.7)
+        self.assertEqual(mfa_off_factor["effect_status"], "linked_inactive")
+        self.assertEqual(mfa_off_factor["context_direction"], "no_op")
+        self.assertEqual(mfa_off_factor["affected_base_metrics"], [])
+        self.assertEqual(mfa_off_data["real_risk_score"], 5.3)
+
+        # 7. Neutro
+        res_neu = client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+                "active_countermeasures": [],
+                "technical_answers": {
+                    "xss_endpoint_exposure": {"label": "Richiede Autenticazione Standard"}
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(res_neu.status_code, 200)
+        neu_data = res_neu.json()
+        neu_factor = neu_data["applied_triage_factors"][0]
+        _assert_plain_fields(neu_factor, "POST Neutro")
+        self.assertEqual(neu_factor["context_direction"], "neutral")
+        self.assertEqual(neu_factor["effect_status"], "neutral")
+        self.assertEqual(neu_factor["affected_base_metrics"], [])
+        self.assertEqual(neu_data["real_risk_score"], neu_data["original_score"])
+
+        # 8. Already covered / no-op + repeated call determinism + cache immutability
+        noop_payload = {
+            "cvss_vector": "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:H",
+            "active_countermeasures": ["CTRL-NET-SEG"],
+        }
+        res_noop_1 = client.post("/api/calculate/", noop_payload, format="json")
+        res_noop_2 = client.post("/api/calculate/", noop_payload, format="json")
+        self.assertEqual(res_noop_1.status_code, 200)
+        self.assertEqual(res_noop_1.json(), res_noop_2.json())
+        noop_mit = res_noop_1.json()["applied_mitigations"][0]
+        _assert_plain_fields(noop_mit, "POST CTRL-NET-SEG already_covered")
+        self.assertEqual(noop_mit["effect_status"], "already_covered")
+        self.assertEqual(res_noop_1.json()["real_risk_score"], res_noop_1.json()["original_score"])
+
+        # 9. OBS-01: C:N no-op in Phase 1 & Phase 2 + positive MC:H + CR:H upgrade in Phase 1
+        res_cn_p1_noop = client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N",
+                "active_countermeasures": [],
+                "technical_answers": {
+                    "auth_mfa_enforced": {"label": "Nessun MFA (Solo Password Singola)"}
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(res_cn_p1_noop.status_code, 200)
+        cn_p1_data = res_cn_p1_noop.json()
+        self.assertEqual(cn_p1_data["original_score"], 0.0)
+        self.assertEqual(cn_p1_data["real_risk_score"], 0.0)
+        self.assertIs(cn_p1_data["is_triage_aggravated"], False)
+        cn_p1_factor = cn_p1_data["applied_triage_factors"][0]
+        _assert_plain_fields(cn_p1_factor, "POST OBS-01 C:N Phase 1 no-op")
+        self.assertEqual(cn_p1_factor["effect_status"], "already_covered")
+        self.assertEqual(cn_p1_factor["context_direction"], "no_op")
+
+        res_cn_p2_noop = client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+                "active_countermeasures": [],
+                "technical_answers": {
+                    "sqli_data_exposure": {"label": "Catalogo Pubblico / Dati Non Sensibili"}
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(res_cn_p2_noop.status_code, 200)
+        cn_p2_data = res_cn_p2_noop.json()
+        self.assertEqual(cn_p2_data["original_score"], 7.5)
+        self.assertEqual(cn_p2_data["real_risk_score"], 7.5)
+        cn_p2_factor = cn_p2_data["applied_triage_factors"][0]
+        _assert_plain_fields(cn_p2_factor, "POST OBS-01 C:N Phase 2 no-op")
+        self.assertEqual(cn_p2_factor["effect_status"], "already_covered")
+        self.assertEqual(cn_p2_factor["context_direction"], "no_op")
+
+        res_cn_p1_eff = client.post(
+            "/api/calculate/",
+            {
+                "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+                "active_countermeasures": [],
+                "technical_answers": {
+                    "sqli_data_exposure": {"label": "Credenziali, Password Hash o PII Regolamentate"}
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(res_cn_p1_eff.status_code, 200)
+        cn_eff_data = res_cn_p1_eff.json()
+        self.assertEqual(cn_eff_data["original_score"], 7.5)
+        self.assertGreater(cn_eff_data["real_risk_score"], 7.5)
+        self.assertIs(cn_eff_data["is_triage_aggravated"], True)
+        cn_eff_factor = cn_eff_data["applied_triage_factors"][0]
+        _assert_plain_fields(cn_eff_factor, "POST OBS-01 C:N Phase 1 MC:H+CR:H effective")
+        self.assertEqual(cn_eff_factor["effect_status"], "effective")
+        self.assertIn("Confidentiality (C) e criticità dei dati", cn_eff_factor["plain_effect"])
+
+        self.assertEqual(load_countermeasures_map(), cm_cache_before)
+        self.assertEqual(load_triage_questions_map(), tq_cache_before)
+        for cm_entry in load_countermeasures_map().values():
+            self.assertNotIn("plain_effect", cm_entry)
+            self.assertNotIn("context_direction", cm_entry)
 
 
 class ApiEndpointTests(SimpleTestCase):
@@ -2326,3 +2805,84 @@ class FrontendContractTests(SimpleTestCase):
 
         if not app_vue.exists():
             self.skipTest("frontend/src/App.vue not mounted inside backend container")
+
+    def test_frontend_app_vue_idea18_priority_first_plain_language_and_policy_drawer(self):
+        """TC-UI-12: Static check on frontend/src/App.vue for IDEA-18 Priority-First AVIT notes, plain_effect language, domain_note_severity, 1:1 examples drawer, and permanent hygiene guards."""
+        app_vue = BASE_DIR.parent / "frontend" / "src" / "App.vue"
+        if not app_vue.exists():
+            self.skipTest("frontend/src/App.vue not mounted inside backend container")
+
+        source = app_vue.read_text(encoding="utf-8")
+
+        # 1. Priority-First hierarchy, ServiceNow AVIT notes, and default-closed Audit CVSS panel
+        for token in (
+            "Copia Note AVIT",
+            "avitNotesText",
+            "copyAvitNotes",
+            "Note Giustificative per AVIT",
+            "Base CVSS",
+            "ServiceNow",
+            "Dettaglio Tecnico & Audit CVSS",
+            "showAuditDetail = ref(false)",
+            "Vettore Tecnico Contestualizzato (Audit)",
+            "Copia Verbale Tecnico completo",
+        ):
+            self.assertIn(token, source)
+
+        self.assertNotIn("Vettore Ambientale Modificato", source)
+
+        # 2. Plain-language effect (plain_effect) and zero CVSS Environmental abbreviations in visible UI
+        for token in (
+            "opt.plain_effect",
+            "cm.plain_effect",
+            "factor.plain_effect",
+            "m.plain_effect",
+        ):
+            self.assertIn(token, source)
+
+        for forbidden_helper in (
+            "formatTriageModifiedMetrics",
+            "triageFactorEffectClass",
+        ):
+            self.assertNotIn(forbidden_helper, source)
+
+        source_without_comments = re.sub(r"<!--.*?-->", "", source, flags=re.DOTALL)
+        source_without_comments = re.sub(r"(?<!:)//[^\n]*", "", source_without_comments)
+        source_without_comments = re.sub(r"/\*.*?\*/", "", source_without_comments, flags=re.DOTALL)
+
+        env_matches = re.findall(
+            r"\b(?:MAV|MAC|MPR|MUI|MS|MC|MI|MA|CR|IR|AR)\b",
+            source_without_comments,
+        )
+        self.assertEqual(
+            env_matches,
+            [],
+            f"CVSS Environmental abbreviations must not appear in visible UI/script: {env_matches}",
+        )
+
+        # 3. Data-driven VPN policy severity (domain_note_severity) & 1:1 reference examples drawer
+        for token in (
+            "domain_note_severity",
+            "fastweb_submetric_id",
+            "also_applies_to_submetric_ids",
+            "Altri esempi della stessa fascia CVSS",
+            "Nessun esempio operativo specifico per questa label",
+        ):
+            self.assertIn(token, source)
+
+        # 4. Permanent hygiene guards
+        for forbidden in (
+            "v-html",
+            "CTRL-",
+            "FW_",
+            "Riduzione",
+            "doppio sconto",
+            "doppi sconti",
+            "currentRisk.technical_answers",
+        ):
+            self.assertNotIn(forbidden, source)
+        self.assertIsNone(re.search(r"doppi[oa]\s+scont[io]", source, re.IGNORECASE))
+        self.assertIsNone(
+            re.search(r"\bTab\s+[1-4]\b", source_without_comments, re.IGNORECASE),
+            "Visible template/script strings must use real Tab titles instead of 'Tab 1..4'",
+        )

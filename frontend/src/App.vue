@@ -46,6 +46,8 @@ const expandedReferenceExamples = ref({})
 // State: Calculation Output
 const currentRisk = ref(null)
 const copyFeedback = ref(false)
+const copyAvitFeedback = ref(false)
+const showAuditDetail = ref(false)
 
 // Metric metadata with junior-friendly Italian descriptions and questions
 const metricMeta = {
@@ -366,12 +368,11 @@ const clearAllTriageAnswers = () => {
   suppressedAutoCMs.value = {}
 }
 
-const formatTriageModifiedMetrics = (opt) => {
-  const mods = opt?.triage_cvss_impact?.modified_metrics
-  if (!mods || typeof mods !== 'object') return []
-  return Object.entries(mods)
-    .filter(([k, v]) => Boolean(k) && Boolean(v))
-    .map(([k, v]) => `${k}→${v}`)
+const getLinkedCountermeasureNames = (linkedIds) => {
+  if (!Array.isArray(linkedIds) || linkedIds.length === 0) return ''
+  return linkedIds
+    .map(id => countermeasuresById.value[id]?.name || id)
+    .join(', ')
 }
 
 const visibleBaseCountermeasures = computed(() => {
@@ -527,18 +528,76 @@ const deltaColorClass = (val) => {
   return rounded < 0 ? 'text-emerald-400' : rounded > 0 ? 'text-red-400' : 'text-slate-400'
 }
 
-const triageFactorEffectClass = (factor) => {
-  const effect = String(factor?.effect || '')
+const priorityBadgeClasses = (priorityStr) => {
+  const p = String(priorityStr || '').trim()
+  if (p.startsWith('P1')) return 'bg-red-950/90 text-red-200 border-red-500/80 ring-1 ring-red-500/40'
+  if (p.startsWith('P2')) return 'bg-orange-950/90 text-orange-200 border-orange-500/80 ring-1 ring-orange-500/40'
+  if (p.startsWith('P3')) return 'bg-yellow-950/80 text-yellow-200 border-yellow-500/70 ring-1 ring-yellow-500/30'
+  return 'bg-emerald-950/80 text-emerald-200 border-emerald-500/70 ring-1 ring-emerald-500/30'
+}
+
+const contextStatusSummary = (r) => {
+  if (!r) return { label: '', badgeClass: 'bg-slate-800 text-slate-300 border-slate-700' }
+  const rounded = Math.round(Number(r.total_delta || 0) * 10) / 10
+  if (rounded < 0) {
+    return {
+      label: 'Mitigata dal contesto',
+      badgeClass: 'bg-emerald-950/70 text-emerald-300 border-emerald-800/80'
+    }
+  }
+  if (rounded > 0) {
+    return {
+      label: 'Aggravata dal contesto',
+      badgeClass: 'bg-red-950/70 text-red-300 border-red-800/80'
+    }
+  }
+  return {
+    label: 'Allineata al Base CVSS',
+    badgeClass: 'bg-slate-800/90 text-slate-300 border-slate-700'
+  }
+}
+
+const plainEffectBadgeClass = (item) => {
+  const status = item?.effect_status
+  const direction = item?.context_direction
   if (
-    effect.includes('0.0 variazione CVSS') ||
-    effect.includes('Già riflesso nel vettore base') ||
-    effect.includes('Nessuna ulteriore') ||
-    effect.includes('Controllo collegato non attivo')
+    status === 'superseded' ||
+    status === 'already_covered' ||
+    status === 'linked_inactive' ||
+    status === 'neutral' ||
+    direction === 'no_op' ||
+    direction === 'neutral'
+  ) {
+    return 'bg-slate-800/90 text-slate-300 border-slate-700'
+  }
+  if (direction === 'detective') {
+    return 'bg-purple-950/70 text-purple-300 border-purple-800/70'
+  }
+  if (direction === 'aggravating' || direction === 'aggravating_operational') {
+    return 'bg-red-950/70 text-red-300 border-red-800/70'
+  }
+  if (direction === 'mitigating' || direction === 'mitigating_operational') {
+    return 'bg-emerald-950/70 text-emerald-300 border-emerald-800/70'
+  }
+  return 'bg-slate-800/90 text-slate-300 border-slate-700'
+}
+
+const plainEffectTextClass = (item) => {
+  const status = item?.effect_status
+  const direction = item?.context_direction
+  if (
+    status === 'superseded' ||
+    status === 'already_covered' ||
+    status === 'linked_inactive' ||
+    status === 'neutral' ||
+    direction === 'no_op' ||
+    direction === 'neutral'
   ) {
     return 'text-slate-400'
   }
-  if (factor?.posture === 'Aggravante') return 'text-red-400'
-  if (factor?.posture === 'Mitigante') return 'text-emerald-400'
+  if (direction === 'detective') return 'text-purple-300'
+  if (direction === 'aggravating' || direction === 'aggravating_operational') return 'text-red-400'
+  if (direction === 'mitigating' || direction === 'mitigating_operational') return 'text-emerald-400'
   return 'text-slate-400'
 }
 
@@ -612,6 +671,32 @@ const activeSubmetricByMetric = computed(() => {
 const activeFastwebSubmetrics = computed(() =>
   BASE_METRIC_ORDER.map(mKey => activeSubmetricByMetric.value[mKey]).filter(Boolean)
 )
+
+const getPartitionedReferenceExamples = (mKey) => {
+  const cvssVal = baseMetrics.value[mKey]
+  const allExamples = groupedReferenceExamples.value[mKey]?.[cvssVal] || []
+  const activeSubId = activeSubmetricByMetric.value[mKey]?.id
+  if (!activeSubId) {
+    return { total: allExamples.length, directExamples: [], otherBranchExamples: allExamples }
+  }
+  const directExamples = []
+  const otherBranchExamples = []
+  for (const ex of allExamples) {
+    const alsoApplies = Array.isArray(ex.also_applies_to_submetric_ids)
+      ? ex.also_applies_to_submetric_ids
+      : []
+    if (ex.fastweb_submetric_id === activeSubId || alsoApplies.includes(activeSubId)) {
+      directExamples.push(ex)
+    } else {
+      otherBranchExamples.push(ex)
+    }
+  }
+  return {
+    total: allExamples.length,
+    directExamples,
+    otherBranchExamples
+  }
+}
 
 const resolveSubmetricLabel = (mKey) => {
   const activeSub = activeSubmetricByMetric.value[mKey]
@@ -836,7 +921,73 @@ const syncSubmetricsFromVector = (vectorStr) => {
   })
 }
 
-// Copy Meeting Summary for Engineering Minutes
+// Plain-text justification notes ready for ServiceNow (AVIT) — Priority-First, zero audit score/vectors/env codes
+const avitNotesText = computed(() => {
+  if (!selectedVuln.value || typeof selectedVuln.value !== 'object' || !currentRisk.value) {
+    return ''
+  }
+  const r = currentRisk.value
+  const cwePart = isValidCweCode(selectedVuln.value.cwe_id) ? ` (${selectedVuln.value.cwe_id})` : ''
+  const domainPart = selectedVuln.value.domain || 'N/D'
+  const rootCausePart = selectedVuln.value.root_cause || 'N/D'
+
+  const baseLine = r.is_profile_modified
+    ? `Base CVSS Fastweb (riferimento ServiceNow): ${r.original_score} (${r.original_severity_rating}) — ricalibrato dal Base di catalogo ${r.catalog_score} (${r.catalog_severity_rating})`
+    : `Base CVSS Fastweb (riferimento ServiceNow): ${r.original_score} (${r.original_severity_rating}) — confermato in 1. Profilazione & CVSS`
+
+  const profileLines = tab1ProfileSummary.value.map((m) =>
+    m.modified
+      ? `- ${m.code} (${m.title}): ${m.sublabel} [valore ${m.value}, ricalibrato da ${m.from}]`
+      : `- ${m.code} (${m.title}): ${m.sublabel} [valore ${m.value}]`
+  )
+
+  const appliedFactors = Array.isArray(r.applied_triage_factors) ? r.applied_triage_factors : []
+  const triageLines = appliedFactors.length > 0
+    ? appliedFactors.map((f) => {
+        const effectTxt = f.plain_effect || f.posture
+        const justTxt = f.justification ? ` — ${f.justification}` : ''
+        return `- ${f.question_title}: ${f.answer_label} (${f.posture}) | ${effectTxt}${justTxt}`
+      })
+    : ['- Nessun riscontro specifico annotato in 2. Domande Triage Ingegneria.']
+
+  const mitigations = Array.isArray(r.applied_mitigations) ? r.applied_mitigations : []
+  const cmLines = mitigations.length > 0
+    ? mitigations.map((m) => {
+        const originTag = isAutoActiveFromTab2(m.countermeasure)
+          ? ' [attivata da 2. Domande Triage Ingegneria]'
+          : ''
+        const effectTxt = m.plain_effect || m.type
+        const justTxt = m.justification ? ` — ${m.justification}` : ''
+        return `- [${m.type}] ${m.name || m.countermeasure}${originTag} | ${effectTxt}${justTxt}`
+      })
+    : ['- Nessuna contromisura tecnica attiva in 3. Contromisure Pertinenti.']
+
+  return [
+    `VALUTAZIONE DI TRIAGE: ${selectedVuln.value.name}${cwePart}`,
+    `Dominio / Causa Radice: ${domainPart} | ${rootCausePart}`,
+    `Priorità Risultante: ${r.action_priority}`,
+    `Guida Operativa Ingegneria: ${r.action_guidance}`,
+    baseLine,
+    '',
+    'PROFILAZIONE CVSS FASTWEB (1. Profilazione & CVSS):',
+    ...profileLines,
+    '',
+    'RISCONTRI TECNICI (2. Domande Triage Ingegneria):',
+    ...triageLines,
+    '',
+    'CONTROMISURE PERTINENTI (3. Contromisure Pertinenti):',
+    ...cmLines
+  ].join('\n')
+})
+
+const copyAvitNotes = () => {
+  if (!avitNotesText.value) return
+  navigator.clipboard.writeText(avitNotesText.value)
+  copyAvitFeedback.value = true
+  setTimeout(() => { copyAvitFeedback.value = false }, 3000)
+}
+
+// Copy Meeting Summary for Engineering Minutes (Priority-First Markdown + collapsible Audit section)
 const copyMeetingSummary = () => {
   if (!selectedVuln.value || !currentRisk.value) return
 
@@ -846,7 +997,7 @@ const copyMeetingSummary = () => {
     ? r.applied_mitigations
         .map(m => {
           const originTag = isAutoActiveFromTab2(m.countermeasure) ? ' (Attivata da 2. Domande Triage Ingegneria)' : ''
-          return `- **[${m.type}] ${m.countermeasure} — ${m.name}${originTag}**: ${m.effect} (${m.justification})`
+          return `- **[${m.type}] ${m.name || m.countermeasure}${originTag}**: ${m.plain_effect || m.type} (${m.justification})`
         })
         .join('\n')
     : '_Nessuna contromisura tecnica attiva._'
@@ -854,7 +1005,7 @@ const copyMeetingSummary = () => {
   const appliedFactors = Array.isArray(r.applied_triage_factors) ? r.applied_triage_factors : []
   const triageText = appliedFactors.length > 0
     ? appliedFactors
-        .map(f => `- **${f.question_title}**: ${f.answer_label} _(${f.posture})_ — **${f.effect}** (${f.justification})`)
+        .map(f => `- **${f.question_title}**: ${f.answer_label} _(${f.posture})_ — **${f.plain_effect || f.posture}** (${f.justification})`)
         .join('\n')
     : '_Nessun chiarimento tecnico annotato._'
 
@@ -892,20 +1043,29 @@ const copyMeetingSummary = () => {
 
   const deltaBreakdown = formatVerbaleDeltaBreakdown(r)
 
+  const auditTechnicalEffects = [
+    ...appliedFactors.map(f => `- [Triage] ${f.question_title} (${f.answer_label}): \`${f.effect}\``),
+    ...r.applied_mitigations.map(m => `- [${m.countermeasure}] ${m.name || m.countermeasure}: \`${m.effect}\``)
+  ]
+  const auditEffectsBlock = auditTechnicalEffects.length > 0
+    ? `\n\n**Dettaglio Effetti Tecnici Raw (Audit):**\n${auditTechnicalEffects.join('\n')}`
+    : ''
+
   const cweLine = isValidCweCode(selectedVuln.value.cwe_id)
     ? `\n- **CWE**: ${selectedVuln.value.cwe_id}`
     : ''
 
   const domainVal = selectedVuln.value.domain || 'N/D'
   const rootCauseVal = selectedVuln.value.root_cause || 'N/D'
+  const baseServiceNowLine = r.is_profile_modified
+    ? `**${r.original_score}** (${r.original_severity_rating}) — _ricalibrato dal catalogo ${r.catalog_score} (${r.catalog_severity_rating})_`
+    : `**${r.original_score}** (${r.original_severity_rating})`
 
   const summary = `### Verbale di Condivisione Vulnerabilità: ${selectedVuln.value.name}
-- **Dominio / Causa Radice**: ${domainVal} | ${rootCauseVal}${cweLine}
-${vectorLines}
-- **Vettore Ambientale Modificato**: \`${r.modified_vector}\`
-- **Contextualized Severity**: **${r.contextualized_severity_score}** (${r.severity_rating}) | **Delta Complessivo vs Catalogo**: **${formatSignedDelta(r.total_delta)}** ${deltaBreakdown}
-- **Priorità Remediation**: **${r.action_priority}**
+- **Priorità Risultante**: **${r.action_priority}** _(${contextStatusSummary(r).label})_
 - **Guida Operativa Ingegneria**: ${r.action_guidance}
+- **Base CVSS Fastweb (ServiceNow)**: ${baseServiceNowLine}
+- **Dominio / Causa Radice**: ${domainVal} | ${rootCauseVal}${cweLine}
 
 #### Profilazione Operativa CVSS Fastweb (1. Profilazione & CVSS):
 ${profileLinesText}
@@ -915,6 +1075,12 @@ ${triageText}
 
 #### Contromisure Tecniche Applicate:
 ${mitigationsText}
+
+#### Dettaglio Tecnico & Audit CVSS:
+_Uso interno di audit — non copiare sul Base Score di ServiceNow._
+${vectorLines}
+- **Vettore Tecnico Contestualizzato (Audit)**: \`${r.modified_vector}\`
+- **Indice Contestuale (Audit)**: **${r.real_risk_score}** (${r.severity_rating}) | **Delta Complessivo vs Catalogo**: **${formatSignedDelta(r.total_delta)}** ${deltaBreakdown}${auditEffectsBlock}
 `
   navigator.clipboard.writeText(summary)
   copyFeedback.value = true
@@ -938,6 +1104,7 @@ watch(selectedVuln, (newVal) => {
   expandedReferenceExamples.value = {}
   cmFilterType.value = 'ALL'
   showAllCountermeasures.value = false
+  showAuditDetail.value = false
   if (newVal && typeof newVal === 'object' && newVal.cvss_vector) {
     syncSubmetricsFromVector(newVal.cvss_vector)
   } else {
@@ -982,45 +1149,62 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- Real-time Score Pill Summary -->
-        <div v-if="currentRisk" class="flex items-center gap-3 bg-slate-800/90 border border-slate-700 px-4 py-2 rounded-xl shadow-inner">
-          <div class="text-right border-r border-slate-700 pr-3">
-            <div class="text-[9px] uppercase font-bold tracking-wider text-slate-400">
-              {{ currentRisk.is_profile_modified ? 'Catalogo → 1. Profilazione & CVSS' : 'Base CVSS' }}
+        <!-- Real-time Priority-First Summary Header -->
+        <div v-if="currentRisk" class="flex flex-wrap items-center justify-end gap-2.5">
+          <!-- Primary: Resulting Priority + Context Status -->
+          <div class="flex items-center gap-3 bg-slate-800/90 border border-slate-700 px-3.5 py-2 rounded-xl shadow-md">
+            <div class="flex flex-col items-start gap-1">
+              <div class="flex items-center gap-1.5">
+                <span class="text-[9px] uppercase font-bold tracking-wider text-slate-400">Priorità Risultante</span>
+                <span
+                  class="text-[9px] font-semibold px-1.5 py-0.5 rounded border"
+                  :class="contextStatusSummary(currentRisk).badgeClass"
+                >
+                  {{ contextStatusSummary(currentRisk).label }}
+                </span>
+              </div>
+              <span
+                class="text-xs sm:text-sm font-black px-2.5 py-0.5 rounded-lg border whitespace-nowrap"
+                :class="priorityBadgeClasses(currentRisk.action_priority)"
+              >
+                {{ currentRisk.action_priority }}
+              </span>
             </div>
-            <div class="text-sm font-bold font-mono text-slate-300">
-              <template v-if="currentRisk.is_profile_modified">
-                {{ currentRisk.catalog_score }} → {{ currentRisk.original_score }}
-              </template>
-              <template v-else>
-                {{ currentRisk.catalog_score }}
-              </template>
+
+            <!-- Alongside: Base CVSS (ServiceNow) -->
+            <div class="text-right border-l border-slate-700 pl-3">
+              <div class="text-[9px] uppercase font-bold tracking-wider text-slate-400">
+                Base CVSS (ServiceNow)
+              </div>
+              <div class="text-sm font-bold font-mono text-slate-100 whitespace-nowrap">
+                <template v-if="currentRisk.is_profile_modified">
+                  <span class="text-slate-400 line-through font-normal mr-1">{{ currentRisk.catalog_score }}</span>
+                  <span>{{ currentRisk.original_score }}</span>
+                </template>
+                <template v-else>
+                  {{ currentRisk.original_score }}
+                </template>
+                <span class="text-[10px] font-sans font-semibold text-slate-400 ml-1">
+                  ({{ currentRisk.original_severity_rating }})
+                </span>
+              </div>
             </div>
           </div>
 
-          <div class="text-right border-r border-slate-700 pr-3">
-            <div class="text-[9px] uppercase font-bold tracking-wider text-blue-400">Contextualized</div>
-            <div class="text-lg font-black font-mono" :class="[
-              currentRisk.contextualized_severity_score >= 9.0 ? 'text-red-400' :
-              currentRisk.contextualized_severity_score >= 7.0 ? 'text-orange-400' :
-              currentRisk.contextualized_severity_score >= 4.0 ? 'text-yellow-400' : 'text-emerald-400'
-            ]">
-              {{ currentRisk.contextualized_severity_score }}
+          <!-- Secondary Discreet Audit Pill -->
+          <div
+            title="Indice interno di reattività al contesto — non copiare sul Base Score di ServiceNow"
+            class="flex items-center gap-2 bg-slate-900/70 border border-slate-700/70 px-2.5 py-1.5 rounded-lg text-slate-400 cursor-help"
+          >
+            <div class="text-right">
+              <div class="text-[8px] uppercase font-semibold tracking-wider text-slate-500">Indice Contestuale (Audit)</div>
+              <div class="text-xs font-mono font-semibold text-slate-300 flex items-center justify-end gap-1.5">
+                <span>{{ currentRisk.real_risk_score }}</span>
+                <span class="text-[10px]" :class="deltaColorClass(currentRisk.total_delta)">
+                  (Δ {{ formatSignedDelta(currentRisk.total_delta) }})
+                </span>
+              </div>
             </div>
-          </div>
-
-          <div class="text-right border-r border-slate-700 pr-3">
-            <div class="text-[9px] uppercase font-bold tracking-wider text-slate-400">Delta</div>
-            <span class="text-xs font-bold font-mono" :class="deltaColorClass(currentRisk.total_delta)">
-              {{ formatSignedDelta(currentRisk.total_delta) }}
-            </span>
-          </div>
-
-          <div>
-            <div class="text-[9px] uppercase font-bold tracking-wider text-slate-400">Priorità</div>
-            <span class="text-xs font-bold font-mono px-2 py-0.5 rounded bg-blue-900/60 text-blue-200 border border-blue-700/60">
-              {{ currentRisk.action_priority?.split(' - ')[0] || 'P3' }}
-            </span>
           </div>
         </div>
 
@@ -1048,14 +1232,16 @@ onMounted(() => {
           </button>
         </div>
 
-        <button 
-          v-if="selectedVuln && currentRisk"
-          @click="copyMeetingSummary" 
-          class="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-xs font-bold text-slate-200 flex items-center gap-1.5 transition-all cursor-pointer shadow whitespace-nowrap"
-        >
-          <span>📋</span>
-          <span>{{ copyFeedback ? 'Copiato!' : 'Copia Verbale' }}</span>
-        </button>
+        <div v-if="selectedVuln && currentRisk" class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            @click="copyAvitNotes"
+            class="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-600 border border-emerald-500/70 rounded-lg text-xs font-bold text-white flex items-center gap-1.5 transition-all cursor-pointer shadow whitespace-nowrap"
+          >
+            <span>📝</span>
+            <span>{{ copyAvitFeedback ? 'Note AVIT Copiate!' : 'Copia Note AVIT' }}</span>
+          </button>
+        </div>
       </div>
     </header>
 
@@ -1193,20 +1379,53 @@ onMounted(() => {
                     </div>
                   </div>
 
-                  <!-- Domain Note Box for Active Fastweb Submetric -->
+                  <!-- Domain Note Box for Active Fastweb Submetric (data-driven severity) -->
                   <div
                     v-if="activeSubmetricByMetric[mKey]?.domain_note"
-                    class="mt-2.5 p-2.5 rounded-lg bg-amber-950/35 border border-amber-800/50 flex items-start gap-2"
+                    class="mt-2.5 p-2.5 rounded-lg border flex items-start gap-2"
+                    :class="activeSubmetricByMetric[mKey].domain_note_severity === 'info'
+                      ? 'bg-sky-950/40 border-sky-700/60'
+                      : 'bg-amber-950/35 border-amber-800/50'"
                   >
-                    <span class="text-amber-400 text-xs shrink-0">⚠️</span>
-                    <p class="text-[10px] text-amber-200/90 leading-relaxed">
+                    <svg
+                      v-if="activeSubmetricByMetric[mKey].domain_note_severity === 'info'"
+                      class="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5 pi-info-circle"
+                      viewBox="0 0 20 20"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path
+                        fill-rule="evenodd"
+                        d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a.75.75 0 000 1.5h.253a.25.25 0 01.244.304l-.459 2.066A1.75 1.75 0 0010.747 15H11a.75.75 0 000-1.5h-.253a.25.25 0 01-.244-.304l.459-2.066A1.75 1.75 0 009.253 9H9z"
+                        clip-rule="evenodd"
+                      />
+                    </svg>
+                    <svg
+                      v-else
+                      class="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5 pi-exclamation-triangle"
+                      viewBox="0 0 20 20"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path
+                        fill-rule="evenodd"
+                        d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z"
+                        clip-rule="evenodd"
+                      />
+                    </svg>
+                    <p
+                      class="text-[10px] leading-relaxed"
+                      :class="activeSubmetricByMetric[mKey].domain_note_severity === 'info'
+                        ? 'text-sky-200/95'
+                        : 'text-amber-200/90'"
+                    >
                       {{ activeSubmetricByMetric[mKey].domain_note }}
                     </p>
                   </div>
 
-                  <!-- Expandable Read-Only Reference Examples Drawer -->
+                  <!-- Expandable Read-Only Reference Examples Drawer (1:1 partitioned by active Fastweb label) -->
                   <div
-                    v-if="(groupedReferenceExamples[mKey]?.[baseMetrics[mKey]] || []).length > 0"
+                    v-if="getPartitionedReferenceExamples(mKey).total > 0"
                     class="mt-2.5 pt-2 border-t border-slate-800/80"
                   >
                     <button
@@ -1215,27 +1434,81 @@ onMounted(() => {
                       :aria-expanded="Boolean(expandedReferenceExamples[mKey])"
                       class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/60 hover:bg-slate-950 border border-slate-800 text-[11px] font-semibold text-slate-400 hover:text-slate-200 transition-all cursor-pointer"
                     >
-                      <span>Esempi operativi di riferimento ({{ groupedReferenceExamples[mKey][baseMetrics[mKey]].length }})</span>
-                      <span class="font-mono text-[10px]">{{ expandedReferenceExamples[mKey] ? '−' : '+' }}</span>
+                      <span class="flex items-center gap-2 min-w-0">
+                        <span class="truncate">Esempi operativi di riferimento</span>
+                        <span
+                          v-if="getPartitionedReferenceExamples(mKey).directExamples.length > 0"
+                          class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-blue-950/90 text-blue-300 border border-blue-800/80 shrink-0"
+                        >
+                          {{ getPartitionedReferenceExamples(mKey).directExamples.length }} specifici / {{ getPartitionedReferenceExamples(mKey).total }}
+                        </span>
+                        <span
+                          v-else
+                          class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-700 shrink-0"
+                        >
+                          0 specifici / {{ getPartitionedReferenceExamples(mKey).total }}
+                        </span>
+                      </span>
+                      <span class="font-mono text-[10px] shrink-0">{{ expandedReferenceExamples[mKey] ? '−' : '+' }}</span>
                     </button>
 
                     <div
                       v-if="expandedReferenceExamples[mKey]"
-                      class="mt-2 p-2.5 rounded-lg bg-slate-950/50 border border-dashed border-slate-700/80 space-y-2"
+                      class="mt-2 p-2.5 rounded-lg bg-slate-950/50 border border-dashed border-slate-700/80 space-y-2.5"
                     >
                       <div class="text-[10px] text-slate-400 italic">
                         Solo consultazione: aiuta a verificare la coerenza tra la label Fastweb/ServiceNow e il contesto reale.
                       </div>
-                      <ul class="space-y-1.5">
-                        <li
-                          v-for="ex in groupedReferenceExamples[mKey][baseMetrics[mKey]]"
-                          :key="ex.id"
-                          class="p-2 rounded bg-slate-900/60 border border-slate-800/70"
+
+                      <!-- Direct examples for selected Fastweb label -->
+                      <div class="space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="text-[10px] font-bold uppercase tracking-wider text-blue-300">
+                            Esempi per «{{ activeSubmetricByMetric[mKey]?.label }}»
+                          </span>
+                          <span class="text-[9px] font-mono text-blue-400">
+                            {{ getPartitionedReferenceExamples(mKey).directExamples.length }}
+                          </span>
+                        </div>
+                        <ul v-if="getPartitionedReferenceExamples(mKey).directExamples.length > 0" class="space-y-1.5">
+                          <li
+                            v-for="ex in getPartitionedReferenceExamples(mKey).directExamples"
+                            :key="ex.id"
+                            class="p-2 rounded bg-blue-950/25 border border-blue-800/50"
+                          >
+                            <div class="text-[11px] font-semibold text-slate-200">{{ ex.label }}</div>
+                            <div class="text-[10px] text-slate-400 mt-0.5 leading-snug">{{ ex.description }}</div>
+                          </li>
+                        </ul>
+                        <div
+                          v-else
+                          class="p-2 rounded bg-slate-900/50 border border-slate-800/70 text-[10px] text-slate-400 italic"
                         >
-                          <div class="text-[11px] font-semibold text-slate-300">{{ ex.label }}</div>
-                          <div class="text-[10px] text-slate-500 mt-0.5 leading-snug">{{ ex.description }}</div>
-                        </li>
-                      </ul>
+                          Nessun esempio operativo specifico per questa label
+                        </div>
+                      </div>
+
+                      <!-- Other examples in the same CVSS branch -->
+                      <div v-if="getPartitionedReferenceExamples(mKey).otherBranchExamples.length > 0" class="space-y-1.5 pt-2 border-t border-slate-800/70">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="text-[10px] font-semibold text-slate-400">
+                            Altri esempi della stessa fascia CVSS
+                          </span>
+                          <span class="text-[9px] font-mono text-slate-500">
+                            {{ getPartitionedReferenceExamples(mKey).otherBranchExamples.length }}
+                          </span>
+                        </div>
+                        <ul class="space-y-1.5">
+                          <li
+                            v-for="ex in getPartitionedReferenceExamples(mKey).otherBranchExamples"
+                            :key="ex.id"
+                            class="p-2 rounded bg-slate-900/40 border border-slate-800/60"
+                          >
+                            <div class="text-[11px] font-semibold text-slate-300">{{ ex.label }}</div>
+                            <div class="text-[10px] text-slate-500 mt-0.5 leading-snug">{{ ex.description }}</div>
+                          </li>
+                        </ul>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1445,28 +1718,21 @@ onMounted(() => {
                           </div>
                         </div>
                         <div
-                          v-if="opt.linked_countermeasures?.length || formatTriageModifiedMetrics(opt).length"
-                          class="flex flex-wrap gap-1 mt-2"
+                          v-if="opt.linked_countermeasures?.length || opt.plain_effect"
+                          class="flex flex-col gap-1.5 mt-2"
                         >
                           <span
-                            v-if="opt.linked_countermeasures?.length"
-                            class="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800/80"
+                            v-if="opt.plain_effect"
+                            class="text-[10px] font-medium px-2 py-1 rounded-md border leading-snug"
+                            :class="plainEffectBadgeClass(opt)"
                           >
-                            Attiva: {{ opt.linked_countermeasures.join(', ') }}
+                            {{ opt.plain_effect }}
                           </span>
                           <span
-                            v-for="chip in formatTriageModifiedMetrics(opt)"
-                            :key="chip"
-                            class="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded border"
-                            :class="[
-                              opt.posture === 'Aggravante'
-                                ? 'bg-red-950/80 text-red-300 border-red-800/80'
-                                : opt.posture === 'Mitigante'
-                                  ? 'bg-emerald-950/80 text-emerald-300 border-emerald-800/80'
-                                  : 'bg-slate-800 text-slate-300 border-slate-700'
-                            ]"
+                            v-if="opt.linked_countermeasures?.length"
+                            class="self-start text-[9px] font-semibold px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800/80"
                           >
-                            {{ chip }}
+                            Attiva: {{ getLinkedCountermeasureNames(opt.linked_countermeasures) }}
                           </span>
                         </div>
                       </div>
@@ -1476,7 +1742,7 @@ onMounted(() => {
                     v-if="excludedAutoCMsFromTab2[q.id]?.length"
                     class="mt-2 px-2.5 py-1.5 rounded-lg bg-amber-950/30 border border-amber-800/40 text-[11px] text-amber-300/90"
                   >
-                    Nota: {{ excludedAutoCMsFromTab2[q.id].join(', ') }} non auto-attivata perché esclusa per questa tipologia di vulnerabilità.
+                    Nota: {{ getLinkedCountermeasureNames(excludedAutoCMsFromTab2[q.id]) }} non auto-attivata perché esclusa per questa tipologia di vulnerabilità.
                   </div>
                 </div>
 
@@ -1645,6 +1911,15 @@ onMounted(() => {
 
                   <p class="text-xs text-slate-400 mt-1 leading-relaxed">{{ cm.description }}</p>
 
+                  <div v-if="cm.plain_effect" class="mt-2">
+                    <span
+                      class="inline-block text-[10px] font-medium px-2 py-1 rounded-md border leading-snug"
+                      :class="plainEffectBadgeClass(cm)"
+                    >
+                      {{ cm.plain_effect }}
+                    </span>
+                  </div>
+
                   <div
                     v-if="countermeasureGuidanceMap[cm.id]?.warnings?.length"
                     class="mt-2 p-2 rounded-lg bg-amber-950/30 border border-amber-800/50 space-y-0.5"
@@ -1699,121 +1974,262 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- TAB 4: Sintesi & Contextualized Severity -->
+        <!-- Sintesi Priority-First, Note AVIT & Pannello Audit Collassabile -->
         <div v-show="activeTab === 4" class="space-y-6">
           <div v-if="!currentRisk" class="text-center py-20 text-slate-400">
-            Seleziona una vulnerabilità in 1. Profilazione & CVSS per visualizzare la severità contestualizzata.
+            Seleziona una vulnerabilità in 1. Profilazione & CVSS per visualizzare la priorità e le note di triage.
           </div>
 
           <div v-else class="space-y-6">
-            
-            <!-- Hero Dashboard Banner -->
-            <div class="bg-gradient-to-br from-slate-900 via-slate-850 to-slate-900 border border-slate-700 rounded-3xl p-6 shadow-xl">
-              <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-center">
-                
-                <!-- Score Dial Display -->
-                <div class="flex flex-col items-center justify-center text-center">
-                  <div 
-                    class="relative w-40 h-40 rounded-full flex flex-col items-center justify-center border-8 shadow-inner transition-all duration-500"
-                    :class="[
-                      currentRisk.contextualized_severity_score >= 9.0 ? 'border-red-500 bg-red-950/20' :
-                      currentRisk.contextualized_severity_score >= 7.0 ? 'border-orange-500 bg-orange-950/20' :
-                      currentRisk.contextualized_severity_score >= 4.0 ? 'border-yellow-400 bg-yellow-950/20' : 'border-emerald-400 bg-emerald-950/20'
-                    ]"
-                  >
-                    <div class="text-4xl font-black font-mono tracking-tight text-white">
-                      {{ currentRisk.contextualized_severity_score }}
-                    </div>
-                    <div class="text-xs font-bold uppercase tracking-wider text-slate-400 mt-0.5">
-                      {{ currentRisk.severity_rating }}
-                    </div>
-                  </div>
-                  <div class="mt-2 text-xs font-bold uppercase tracking-wider text-blue-400">
-                    Contextualized Severity Score
-                  </div>
-                </div>
 
-                <!-- Metrics & Prioritization Box -->
-                <div class="lg:col-span-2 space-y-3.5">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Vulnerabilità Valutata</span>
-                      <h2 class="text-xl font-bold text-white mt-0.5">{{ selectedVuln?.name }}</h2>
-                    </div>
-
-                    <button 
-                      @click="copyMeetingSummary" 
-                      class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow"
+            <!-- Hero Priority-First Banner -->
+            <div class="bg-gradient-to-br from-slate-900 via-slate-850 to-slate-900 border border-slate-700 rounded-3xl p-6 shadow-xl space-y-5">
+              <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
+                <div class="space-y-2.5 flex-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Vulnerabilità Valutata</span>
+                    <span
+                      class="text-[10px] font-semibold px-2 py-0.5 rounded-full border"
+                      :class="contextStatusSummary(currentRisk).badgeClass"
                     >
-                      <span>📋</span>
-                      <span>{{ copyFeedback ? 'Copiato!' : 'Copia Verbale per Ingegneria' }}</span>
-                    </button>
+                      {{ contextStatusSummary(currentRisk).label }}
+                    </span>
                   </div>
+                  <h2 class="text-xl font-bold text-white leading-tight">{{ selectedVuln?.name }}</h2>
 
-                  <!-- Metric Comparison Badges -->
-                  <div class="grid grid-cols-3 gap-3 pt-1">
-                    <div class="p-3 bg-slate-950/80 rounded-xl border border-slate-800">
-                      <div class="text-[9px] font-bold text-slate-500 uppercase tracking-wider">
-                        {{ currentRisk.is_profile_modified ? 'Base CVSS (Catalogo → 1. Profilazione & CVSS)' : 'Base CVSS (Catalogo)' }}
-                      </div>
-                      <div class="text-lg font-bold font-mono text-slate-300 mt-0.5">
-                        <template v-if="currentRisk.is_profile_modified">
-                          {{ currentRisk.catalog_score }} → {{ currentRisk.original_score }}
-                        </template>
-                        <template v-else>
-                          {{ currentRisk.catalog_score }}
-                        </template>
-                      </div>
-                      <div class="text-[10px] text-slate-500">
-                        <template v-if="currentRisk.is_profile_modified">
-                          Delta 1. Profilazione & CVSS: {{ formatSignedDelta(currentRisk.profile_delta) }}
-                        </template>
-                        <template v-else>
-                          Confermato in 1. Profilazione & CVSS
-                        </template>
-                      </div>
+                  <div class="pt-1 flex flex-wrap items-center gap-3">
+                    <div
+                      class="px-4 py-2 rounded-xl border text-base sm:text-lg font-black tracking-tight shadow-sm"
+                      :class="priorityBadgeClasses(currentRisk.action_priority)"
+                    >
+                      {{ currentRisk.action_priority }}
                     </div>
 
-                    <div class="p-3 bg-slate-950/80 rounded-xl border border-slate-800">
-                      <div class="text-[9px] font-bold text-slate-500 uppercase tracking-wider">
-                        {{ (currentRisk.is_profile_modified || currentRisk.is_triage_aggravated) ? 'Delta Complessivo' : 'Delta Contromisure' }}
+                    <div class="px-3.5 py-2 bg-slate-950/80 rounded-xl border border-slate-800">
+                      <div class="text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+                        Base CVSS Fastweb (riferimento ServiceNow)
                       </div>
-                      <div class="text-lg font-bold font-mono mt-0.5" :class="deltaColorClass(currentRisk.total_delta)">
-                        {{ formatSignedDelta(currentRisk.total_delta) }}
-                      </div>
-                      <div class="text-[10px] text-slate-500">
-                        {{ formatHeroDeltaBreakdown(currentRisk) }}
+                      <div class="text-sm font-bold font-mono text-slate-100 mt-0.5 flex flex-wrap items-center gap-2">
+                        <span>{{ currentRisk.original_score }} ({{ currentRisk.original_severity_rating }})</span>
+                        <span
+                          v-if="currentRisk.is_profile_modified"
+                          class="text-[10px] font-sans font-semibold px-2 py-0.5 rounded bg-amber-950/60 text-amber-200 border border-amber-800/60"
+                        >
+                          Ricalibrato da catalogo {{ currentRisk.catalog_score }} ({{ currentRisk.catalog_severity_rating }})
+                        </span>
+                        <span
+                          v-else
+                          class="text-[10px] font-sans font-semibold px-2 py-0.5 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-800/60"
+                        >
+                          Confermato invariato
+                        </span>
                       </div>
                     </div>
-
-                    <div class="p-3 bg-slate-950/80 rounded-xl border border-slate-800">
-                      <div class="text-[9px] font-bold text-slate-500 uppercase tracking-wider">Priorità Concordata</div>
-                      <div class="text-sm font-bold font-mono text-blue-300 mt-0.5 truncate">
-                        {{ currentRisk.action_priority?.split(' - ')[0] }}
-                      </div>
-                      <div class="text-[10px] text-slate-500">Remediation SLA</div>
-                    </div>
-                  </div>
-
-                  <!-- Action Guidance Banner -->
-                  <div class="p-3 bg-blue-950/40 border border-blue-800/60 rounded-xl">
-                    <div class="text-[10px] font-bold uppercase tracking-wider text-blue-400 mb-0.5">Guida Operativa Ingegneria:</div>
-                    <p class="text-xs text-slate-200 leading-relaxed">{{ currentRisk.action_guidance }}</p>
                   </div>
                 </div>
 
+                <!-- Primary Action: Copy AVIT Notes -->
+                <div class="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-2 shrink-0">
+                  <button
+                    type="button"
+                    @click="copyAvitNotes"
+                    class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-emerald-900/30 whitespace-nowrap"
+                  >
+                    <span>📝</span>
+                    <span>{{ copyAvitFeedback ? 'Note AVIT Copiate!' : 'Copia Note AVIT' }}</span>
+                  </button>
+                  <span class="text-[10px] text-slate-400 text-center lg:text-right">
+                    Pronte per il campo Note di ServiceNow (AVIT)
+                  </span>
+                </div>
+              </div>
+
+              <!-- Action Guidance Banner -->
+              <div class="p-3.5 bg-blue-950/40 border border-blue-800/60 rounded-xl">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-blue-400 mb-0.5">Guida Operativa Ingegneria:</div>
+                <p class="text-xs text-slate-100 leading-relaxed">{{ currentRisk.action_guidance }}</p>
+              </div>
+
+              <!-- Preview Box: Plain-text AVIT Justification Notes -->
+              <div class="p-4 bg-slate-950/90 border border-slate-800 rounded-2xl space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="text-xs font-bold text-slate-200 flex items-center gap-2">
+                    <span>📄</span>
+                    <span>Note Giustificative per AVIT (ServiceNow)</span>
+                  </div>
+                  <span class="text-[10px] text-slate-500">
+                    Testo semplice pronto all'incolla — senza punteggi di audit né vettori interni
+                  </span>
+                </div>
+                <pre class="text-[11px] leading-relaxed text-slate-300 font-sans whitespace-pre-wrap break-words max-h-[260px] overflow-y-auto pr-1">{{ avitNotesText }}</pre>
               </div>
             </div>
 
-            <!-- Detail Grid: Vectors & Triage Answers -->
+            <!-- Central Justification Cards (Plain Language) -->
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              
-              <!-- Left: Vector Traceability -->
+
+              <!-- Left: 1. Profilazione & CVSS + 3. Contromisure Pertinenti -->
+              <div class="bg-slate-800/60 border border-slate-700 rounded-2xl p-5 shadow-sm space-y-4">
+                <!-- All 8 Official CVSS Fastweb Labels -->
+                <div class="space-y-2">
+                  <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                    <span>🧭</span> Profilazione CVSS Fastweb (1. Profilazione & CVSS)
+                  </h3>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    <div
+                      v-for="m in tab1ProfileSummary"
+                      :key="`summary-${m.code}`"
+                      class="px-2.5 py-1.5 rounded-lg border text-[10px] flex items-center justify-between gap-2"
+                      :class="m.modified ? 'bg-amber-950/40 border-amber-800/60 text-amber-200' : 'bg-slate-900/70 border-slate-800 text-slate-300'"
+                    >
+                      <div class="min-w-0 truncate">
+                        <span class="font-mono font-bold text-blue-400 mr-1">{{ m.code }}</span>
+                        <span class="font-semibold">{{ m.sublabel }}</span>
+                      </div>
+                      <span class="font-mono text-[9px] shrink-0 text-slate-400">
+                        {{ m.modified ? `${m.from}→${m.value}` : m.value }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Applied Countermeasures (Plain Effect) -->
+                <div class="pt-2 border-t border-slate-700/70 space-y-2">
+                  <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                    <span>🛡️</span> Contromisure di 3. Contromisure Pertinenti
+                  </h3>
+                  <div v-if="currentRisk.applied_mitigations.length > 0" class="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+                    <div
+                      v-for="m in currentRisk.applied_mitigations"
+                      :key="m.countermeasure"
+                      class="p-3 bg-slate-900 rounded-lg border border-slate-800 space-y-1.5"
+                    >
+                      <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                        <span class="font-bold text-slate-100">{{ m.name || m.countermeasure }}</span>
+                        <span
+                          class="text-[9px] font-semibold px-1.5 py-0.5 rounded-full"
+                          :class="m.type === 'Preventive' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-purple-950 text-purple-300 border border-purple-800'"
+                        >
+                          {{ m.type }}
+                        </span>
+                        <span
+                          v-if="isAutoActiveFromTab2(m.countermeasure)"
+                          class="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-800"
+                        >
+                          Attivata da 2. Domande Triage Ingegneria
+                        </span>
+                      </div>
+                      <div class="text-[11px] font-semibold leading-snug" :class="plainEffectTextClass(m)">
+                        {{ m.plain_effect }}
+                      </div>
+                      <p class="text-[11px] text-slate-400 leading-snug">{{ m.justification }}</p>
+                    </div>
+                  </div>
+                  <div v-else class="text-xs text-slate-500 italic p-3 bg-slate-950/40 rounded-lg border border-slate-800">
+                    Nessuna contromisura tecnica attiva in 3. Contromisure Pertinenti.
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right: Triage Questions Verified in Meeting (Plain Effect) -->
               <div class="bg-slate-800/60 border border-slate-700 rounded-2xl p-5 shadow-sm space-y-3">
                 <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                  <span>📐</span> Tracciabilità Tecnica dei Vettori CVSS
+                  <span>💬</span> Riscontri di 2. Domande Triage Ingegneria
                 </h3>
 
+                <div v-if="currentRisk.applied_triage_factors?.length > 0" class="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+                  <div
+                    v-for="factor in currentRisk.applied_triage_factors"
+                    :key="factor.question_id"
+                    class="p-3 bg-slate-900 rounded-lg border border-slate-800 space-y-1.5"
+                  >
+                    <div class="flex flex-wrap items-start justify-between gap-2 text-xs">
+                      <div>
+                        <div class="text-[10px] text-slate-400 font-semibold">{{ factor.question_title }}</div>
+                        <span class="font-bold text-slate-100">{{ factor.answer_label }}</span>
+                      </div>
+                      <span
+                        class="text-[9px] font-mono px-1.5 py-0.5 rounded font-bold shrink-0"
+                        :class="[
+                          factor.posture === 'Mitigante' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' :
+                          factor.posture === 'Aggravante' ? 'bg-red-950 text-red-300 border border-red-800' :
+                          'bg-slate-800 text-slate-300 border border-slate-700'
+                        ]"
+                      >
+                        {{ factor.posture }}
+                      </span>
+                    </div>
+                    <div class="text-[11px] font-semibold leading-snug" :class="plainEffectTextClass(factor)">
+                      {{ factor.plain_effect }}
+                    </div>
+                    <p class="text-[11px] text-slate-400 leading-snug">{{ factor.justification }}</p>
+                  </div>
+                </div>
+
+                <div v-else class="text-xs text-slate-500 italic p-6 text-center bg-slate-950/40 rounded-xl border border-slate-800">
+                  Nessuna domanda di triage annotata. Vai a 2. Domande Triage Ingegneria per consultare le domande specifiche per {{ activeFamilyName }}.
+                </div>
+              </div>
+
+            </div>
+
+            <!-- Secondary Collapsible Audit Panel (closed by default) -->
+            <div class="bg-slate-900/80 border border-slate-700/80 rounded-2xl overflow-hidden shadow-sm">
+              <button
+                type="button"
+                @click="showAuditDetail = !showAuditDetail"
+                :aria-expanded="showAuditDetail"
+                class="w-full px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-800/60 transition-all cursor-pointer text-left"
+              >
+                <div class="flex flex-wrap items-center gap-2.5">
+                  <span class="text-sm font-bold text-slate-200 flex items-center gap-2">
+                    <span>📐</span>
+                    <span>Dettaglio Tecnico & Audit CVSS</span>
+                  </span>
+                  <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-300">
+                    Indice contestuale: {{ currentRisk.real_risk_score }} | Delta:
+                    <span :class="deltaColorClass(currentRisk.total_delta)">{{ formatSignedDelta(currentRisk.total_delta) }}</span>
+                  </span>
+                </div>
+                <div class="flex items-center gap-3">
+                  <span class="text-[10px] text-slate-400 italic">
+                    Uso interno di audit — non copiare sul Base Score di ServiceNow
+                  </span>
+                  <span class="font-mono text-xs text-slate-400 font-bold">{{ showAuditDetail ? '−' : '+' }}</span>
+                </div>
+              </button>
+
+              <div v-if="showAuditDetail" class="px-5 pb-5 pt-3 border-t border-slate-800 space-y-4">
+                <!-- Audit Metrics Row -->
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                    <div class="text-[9px] font-bold uppercase tracking-wider text-slate-500">Contextualized Score (Audit)</div>
+                    <div class="text-lg font-black font-mono text-slate-100 mt-0.5">
+                      {{ currentRisk.real_risk_score }}
+                      <span class="text-[10px] font-sans font-semibold text-slate-400">({{ currentRisk.severity_rating }})</span>
+                    </div>
+                  </div>
+                  <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                    <div class="text-[9px] font-bold uppercase tracking-wider text-slate-500">Delta 1. Profilazione & CVSS</div>
+                    <div class="text-lg font-bold font-mono mt-0.5" :class="deltaColorClass(currentRisk.profile_delta)">
+                      {{ formatSignedDelta(currentRisk.profile_delta) }}
+                    </div>
+                  </div>
+                  <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                    <div class="text-[9px] font-bold uppercase tracking-wider text-slate-500">Delta Aggravanti Triage</div>
+                    <div class="text-lg font-bold font-mono mt-0.5" :class="deltaColorClass(currentRisk.triage_aggravation_delta)">
+                      {{ formatSignedDelta(currentRisk.triage_aggravation_delta) }}
+                    </div>
+                  </div>
+                  <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                    <div class="text-[9px] font-bold uppercase tracking-wider text-slate-500">Delta Contromisure</div>
+                    <div class="text-lg font-bold font-mono mt-0.5" :class="deltaColorClass(currentRisk.countermeasure_delta)">
+                      {{ formatSignedDelta(currentRisk.countermeasure_delta) }}
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Vector Traceability -->
                 <div class="space-y-2">
                   <div class="p-2.5 bg-slate-950 rounded-xl border border-slate-800">
                     <div class="flex flex-wrap items-center justify-between gap-2 mb-0.5">
@@ -1884,111 +2300,46 @@ onMounted(() => {
                   </div>
 
                   <div class="p-2.5 bg-slate-950 rounded-xl border border-slate-800">
-                    <div class="text-[9px] font-bold uppercase text-blue-400">Vettore Ambientale Modificato</div>
+                    <div class="text-[9px] font-bold uppercase text-blue-400">Vettore Tecnico Contestualizzato (Audit)</div>
                     <code class="text-xs font-mono text-blue-300 break-all">{{ currentRisk.modified_vector }}</code>
                   </div>
-
-                  <!-- All 8 Official CVSS Fastweb Labels -->
-                  <div class="p-2.5 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
-                    <div class="text-[9px] font-bold uppercase text-slate-400">
-                      Profilazione CVSS Fastweb (1. Profilazione & CVSS)
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      <div
-                        v-for="m in tab1ProfileSummary"
-                        :key="`summary-${m.code}`"
-                        class="px-2 py-1.5 rounded-lg border text-[10px] flex items-center justify-between gap-2"
-                        :class="m.modified ? 'bg-amber-950/40 border-amber-800/60 text-amber-200' : 'bg-slate-900/70 border-slate-800 text-slate-300'"
-                      >
-                        <div class="min-w-0 truncate">
-                          <span class="font-mono font-bold text-blue-400 mr-1">{{ m.code }}</span>
-                          <span class="font-semibold">{{ m.sublabel }}</span>
-                        </div>
-                        <span class="font-mono text-[9px] shrink-0 text-slate-400">
-                          {{ m.modified ? `${m.from}→${m.value}` : m.value }}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
                 </div>
 
-                <!-- Applied Mitigations list -->
-                <div class="pt-2">
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Effetti delle Contromisure Attive:</div>
-                  <div v-if="currentRisk.applied_mitigations.length > 0" class="space-y-2 max-h-[180px] overflow-y-auto pr-1">
-                    <div 
-                      v-for="m in currentRisk.applied_mitigations" 
-                      :key="m.countermeasure"
-                      class="p-2.5 bg-slate-900 rounded-lg border border-slate-800"
-                    >
-                      <div class="flex flex-wrap items-center justify-between gap-1 text-xs mb-1">
-                        <div class="flex flex-wrap items-center gap-1.5">
-                          <span class="font-bold text-slate-200">{{ m.countermeasure }}</span>
-                          <span v-if="m.name" class="text-slate-300 font-medium">— {{ m.name }}</span>
-                          <span
-                            class="text-[9px] font-semibold px-1.5 py-0.5 rounded-full"
-                            :class="m.type === 'Preventive' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-purple-950 text-purple-300 border border-purple-800'"
-                          >
-                            {{ m.type }}
-                          </span>
-                          <span
-                            v-if="isAutoActiveFromTab2(m.countermeasure)"
-                            class="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-800"
-                          >
-                            Attivata da 2. Domande Triage Ingegneria
-                          </span>
-                        </div>
-                        <span class="text-[10px] font-mono text-emerald-400">{{ m.effect }}</span>
-                      </div>
-                      <p class="text-[11px] text-slate-400 leading-snug">{{ m.justification }}</p>
-                    </div>
+                <!-- Raw Technical Effects (Audit) -->
+                <div
+                  v-if="currentRisk.applied_triage_factors?.length > 0 || currentRisk.applied_mitigations?.length > 0"
+                  class="p-3 bg-slate-950/70 rounded-xl border border-slate-800 space-y-1.5"
+                >
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Dettaglio Effetti Tecnici Raw (Audit)
                   </div>
-                  <div v-else class="text-xs text-slate-500 italic p-3 bg-slate-950/40 rounded-lg border border-slate-800">
-                    Nessuna contromisura tecnica attiva.
-                  </div>
+                  <ul class="space-y-1 text-[10px] font-mono text-slate-400">
+                    <li v-for="factor in currentRisk.applied_triage_factors" :key="`raw-tf-${factor.question_id}`">
+                      <span class="text-slate-300">[Triage] {{ factor.question_title }} ({{ factor.answer_label }}):</span>
+                      <span class="ml-1 text-slate-400">{{ factor.effect }}</span>
+                    </li>
+                    <li v-for="m in currentRisk.applied_mitigations" :key="`raw-cm-${m.countermeasure}`">
+                      <span class="text-slate-300">[{{ m.countermeasure }}] {{ m.name || m.countermeasure }}:</span>
+                      <span class="ml-1 text-slate-400">{{ m.effect }}</span>
+                    </li>
+                  </ul>
                 </div>
-              </div>
 
-              <!-- Right: Triage Questions Verified in Meeting (exclusively from currentRisk.applied_triage_factors) -->
-              <div class="bg-slate-800/60 border border-slate-700 rounded-2xl p-5 shadow-sm space-y-3">
-                <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                  <span>💬</span> Riscontri Tecnici della Condivisione
-                </h3>
-
-                <div v-if="currentRisk.applied_triage_factors?.length > 0" class="space-y-2 max-h-[300px] overflow-y-auto pr-1">
-                  <div 
-                    v-for="factor in currentRisk.applied_triage_factors" 
-                    :key="factor.question_id"
-                    class="p-2.5 bg-slate-900 rounded-lg border border-slate-800"
+                <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
+                  <span class="text-[10px] text-slate-500">
+                    Delta complessivo vs catalogo: <strong class="font-mono" :class="deltaColorClass(currentRisk.total_delta)">{{ formatSignedDelta(currentRisk.total_delta) }}</strong>
+                    — {{ formatHeroDeltaBreakdown(currentRisk) }}
+                  </span>
+                  <button
+                    type="button"
+                    @click="copyMeetingSummary"
+                    class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
                   >
-                    <div class="flex flex-wrap items-start justify-between gap-2 text-xs mb-1">
-                      <div>
-                        <div class="text-[10px] text-slate-400 font-semibold">{{ factor.question_title }}</div>
-                        <span class="font-bold text-slate-200">{{ factor.answer_label }}</span>
-                      </div>
-                      <span 
-                        class="text-[9px] font-mono px-1.5 py-0.5 rounded font-bold shrink-0"
-                        :class="[
-                          factor.posture === 'Mitigante' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' :
-                          factor.posture === 'Aggravante' ? 'bg-red-950 text-red-300 border border-red-800' :
-                          'bg-slate-800 text-slate-300 border border-slate-700'
-                        ]"
-                      >
-                        {{ factor.posture }}
-                      </span>
-                    </div>
-                    <div class="text-[10px] font-mono font-semibold mb-1" :class="triageFactorEffectClass(factor)">
-                      {{ factor.effect }}
-                    </div>
-                    <p class="text-[11px] text-slate-400 leading-snug">{{ factor.justification }}</p>
-                  </div>
-                </div>
-
-                <div v-else class="text-xs text-slate-500 italic p-6 text-center bg-slate-950/40 rounded-xl border border-slate-800">
-                  Nessuna domanda di triage annotata. Vai a 2. Domande Triage Ingegneria per consultare le domande specifiche per {{ activeFamilyName }}.
+                    <span>📋</span>
+                    <span>{{ copyFeedback ? 'Verbale Tecnico Copiato!' : 'Copia Verbale Tecnico completo' }}</span>
+                  </button>
                 </div>
               </div>
-
             </div>
 
             <!-- Tab Navigation Footer -->

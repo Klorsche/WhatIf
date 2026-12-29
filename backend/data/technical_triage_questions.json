@@ -18,7 +18,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MAV": "N", "MPR": "N" },
-                "justification": "Endpoint esposto su rete pubblica senza autenticazione richiesta (MAV:N, MPR:N)."
+                "justification": "Endpoint esposto su rete pubblica senza autenticazione richiesta: incide su Attack Vector (AV) e Privileges Required (PR)."
               }
             },
             {
@@ -38,7 +38,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MPR": "H" },
-                "justification": "Accesso limitato a operatori interni con privilegi elevati (MPR:H)."
+                "justification": "Accesso limitato a operatori interni con privilegi elevati su Privileges Required (PR)."
               }
             }
           ]
@@ -56,7 +56,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MC": "L" },
-                "justification": "Flag HttpOnly e Secure impediscono la lettura del token via script, riducendo l'impatto di riservatezza (MC:L)."
+                "justification": "I flag HttpOnly e Secure impediscono la lettura del token via script, riducendo l'impatto su Confidentiality (C)."
               }
             },
             {
@@ -66,7 +66,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MC": "H" },
-                "justification": "Token accessibili direttamente da JavaScript con rischio di furto sessione completo (MC:H)."
+                "justification": "Token accessibili direttamente da JavaScript con rischio di furto sessione completo su Confidentiality (C)."
               }
             },
             {
@@ -76,7 +76,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MC": "L" },
-                "justification": "Refresh token confinato in HttpOnly e access token a breve durata limitano l'impatto sulla riservatezza (MC:L)."
+                "justification": "Refresh token confinato in HttpOnly e access token a breve durata limitano l'impatto su Confidentiality (C)."
               }
             }
           ]
@@ -94,7 +94,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MAC": "L" },
-                "justification": "Sfruttamento diretto tramite singolo clic su URL malevolo senza prerequisiti aggiuntivi (MAC:L)."
+                "justification": "Sfruttamento diretto tramite singolo clic su URL malevolo senza prerequisiti aggiuntivi su Attack Complexity (AC)."
               }
             },
             {
@@ -114,7 +114,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MAC": "H" },
-                "justification": "Vincoli CORS, header custom e token anti-CSRF rendono lo sfruttamento altamente complesso (MAC:H)."
+                "justification": "Vincoli CORS, header custom e token anti-CSRF rendono lo sfruttamento altamente complesso su Attack Complexity (AC)."
               }
             }
           ]
@@ -132,7 +132,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MS": "C" },
-                "justification": "Condivisione del dominio con altri servizi core estende l'impatto oltre il componente vulnerabile (MS:C)."
+                "justification": "La condivisione del dominio con altri servizi core estende l'impatto oltre il componente vulnerabile su Scope (S)."
               }
             },
             {
@@ -142,7 +142,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MS": "U" },
-                "justification": "Isolamento su dominio sandbox confina l'esecuzione al solo contesto locale (MS:U)."
+                "justification": "L'isolamento su dominio sandbox confina l'esecuzione al solo contesto locale su Scope (S)."
               }
             }
           ]
@@ -167,7 +167,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MI": "L", "MA": "L" },
-                "justification": "Utenza a minimi privilegi limita la modifica dei dati e l'impatto sulla disponibilità (MI:L, MA:L)."
+                "justification": "L'utenza a minimi privilegi limita la modifica dei dati e l'impatto sul servizio su Integrity (I) e Availability (A)."
               }
             },
             {
@@ -187,7 +187,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MS": "C", "MI": "H", "MA": "H" },
-                "justification": "Privilegi di superuser sul DB consentono compromissione totale di integrità, disponibilità e host sottostante (MS:C, MI:H, MA:H)."
+                "justification": "I privilegi di superuser sul DB consentono la compromissione dell'host sottostante e l'impatto massimo su Scope (S), Integrity (I) e Availability (A)."
               }
             }
           ]
@@ -205,7 +205,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MA": "L" },
-                "justification": "Impossibilità di accodare statement distruttivi riduce l'impatto sulla disponibilità (MA:L)."
+                "justification": "L'impossibilità di accodare statement distruttivi riduce l'impatto su Availability (A)."
               }
             },
             {
@@ -215,7 +215,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MI": "H", "MA": "H" },
-                "justification": "Supporto a query multiple consente manipolazione arbitraria e distruzione dei dati (MI:H, MA:H)."
+                "justification": "Il supporto a query multiple consente manipolazione arbitraria e distruzione dei dati su Integrity (I) e Availability (A)."
               }
             }
           ]
@@ -233,7 +233,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MC": "L", "CR": "L" },
-                "justification": "Dati pubblici non sensibili riducono impatto e requisito di riservatezza (MC:L, CR:L)."
+                "justification": "La presenza di soli dati pubblici non sensibili riduce l'impatto su Confidentiality (C) e la criticità dei dati."
               }
             },
             {
@@ -253,7 +253,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MC": "H", "CR": "H" },
-                "justification": "Presenza di credenziali e PII regolamentate massimizza impatto e requisito di riservatezza (MC:H, CR:H)."
+                "justification": "La presenza di credenziali e PII regolamentate massimizza l'impatto su Confidentiality (C) e la criticità dei dati."
               }
             }
           ]
@@ -278,7 +278,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MAC": "H" },
-                "justification": "IMDSv2 obbligatorio o IMDS disabilitato richiede un session token via PUT con header dedicato non forgiabile dalla maggior parte degli SSRF, innalzando la complessità di attacco (MAC:H) senza sovrascrivere eventuali cambi di scope sulla rete interna."
+                "justification": "IMDSv2 obbligatorio o IMDS disabilitato richiede un session token via PUT con header dedicato non forgiabile dalla maggior parte degli SSRF, innalzando Attack Complexity (AC) senza sovrascrivere eventuali estensioni di Scope (S) sulla rete interna."
               }
             },
             {
@@ -298,7 +298,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MS": "C", "MC": "H" },
-                "justification": "IMDSv1 esposto consente estrazione di credenziali IAM ed escalation verso il control plane cloud (MS:C, MC:H)."
+                "justification": "IMDSv1 esposto consente l'estrazione di credenziali IAM ed escalation verso il control plane cloud su Scope (S) e Confidentiality (C)."
               }
             }
           ]
@@ -316,7 +316,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MAC": "H" },
-                "justification": "Il filtraggio egress rigido blocca connessioni dirette verso IP privati RFC1918 e loopback senza modificare la raggiungibilità esterna dell'endpoint vulnerabile, richiedendo tecniche avanzate di bypass (MAC:H)."
+                "justification": "Il filtraggio egress rigido blocca connessioni dirette verso IP privati RFC1918 e loopback senza modificare la raggiungibilità esterna dell'endpoint vulnerabile, richiedendo tecniche avanzate di bypass su Attack Complexity (AC)."
               }
             },
             {
@@ -326,7 +326,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MS": "C" },
-                "justification": "Assenza di egress filtering permette pivoting e scansione verso servizi interni della LAN/VPC (MS:C)."
+                "justification": "L'assenza di egress filtering permette pivoting e scansione verso servizi interni della LAN/VPC su Scope (S)."
               }
             }
           ]
@@ -342,7 +342,7 @@
           "id": "auth_mfa_enforced",
           "title": "Adozione dell'Autenticazione a Più Fattori (MFA)",
           "question_to_ask": "L'accesso all'applicazione o al portale richiede obbligatoriamente un secondo fattore (MFA/OTP/WebAuthn)?",
-          "analyst_guidance": "Anche se una vulnerabilità consente il guessing delle password o se le credenziali sono state leakate, la presenza di un secondo fattore obbligatorio impedisce all'attaccante di finalizzare l'accesso. Attenzione: NON selezionare 'Nessun MFA (Solo Password Singola)' quando la vulnerabilità stessa consiste nella mancanza di MFA (es. Missing MFA for Privileged Cloud Accounts), per evitare double-counting.",
+          "analyst_guidance": "Anche se una vulnerabilità consente il guessing delle password o se le credenziali sono state esposte, la presenza di un secondo fattore obbligatorio impedisce all'attaccante di finalizzare l'accesso. Attenzione: NON selezionare 'Nessun MFA (Solo Password Singola)' quando la vulnerabilità stessa consiste già nella mancanza di MFA (es. Missing MFA for Privileged Cloud Accounts), poiché il fattore è già riflesso nella profilazione base.",
           "options": [
             {
               "label": "MFA Obbligatorio su Tutti gli Utenti",
@@ -351,7 +351,7 @@
               "linked_countermeasures": ["CTRL-MFA"],
               "triage_cvss_impact": {
                 "modified_metrics": {},
-                "justification": "Mitigazione modellata tramite contromisura collegata CTRL-MFA senza modifica diretta delle metriche per evitare double-counting."
+                "justification": "Mitigazione applicata tramite la contromisura collegata Multi-Factor Authentication (MFA) in 3. Contromisure Pertinenti, che innalza Attack Complexity (AC) evitando sovrapposizioni."
               }
             },
             {
@@ -371,7 +371,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MAC": "L", "CR": "H" },
-                "justification": "L'assenza di MFA espone gli account ad accesso diretto con sola password (MAC:L) e amplifica la criticità della riservatezza delle credenziali e sessioni esposte (CR:H), senza introdurre impatti fittizi di integrità su finding privi di componente C/I."
+                "justification": "L'assenza di MFA espone gli account ad accesso diretto con sola password su Attack Complexity (AC) e amplifica la criticità dei dati e delle sessioni esposte su Confidentiality (C), senza introdurre impatti fittizi su Integrity (I) per finding privi di esposizione dati."
               }
             }
           ]
@@ -389,7 +389,7 @@
               "linked_countermeasures": ["CTRL-RATE-LIMIT"],
               "triage_cvss_impact": {
                 "modified_metrics": {},
-                "justification": "Mitigazione modellata tramite contromisura collegata CTRL-RATE-LIMIT senza modifica diretta delle metriche per evitare double-counting."
+                "justification": "Mitigazione applicata tramite la contromisura collegata Anti-Bruteforce & Rate Limiting in 3. Contromisure Pertinenti, che agisce su Attack Complexity (AC) e Availability (A) evitando sovrapposizioni."
               }
             },
             {
@@ -409,7 +409,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MAC": "L" },
-                "justification": "L'assenza di rate limiting e lockout rimuove ogni barriera contro attacchi automatizzati di brute force e credential stuffing ad alta frequenza (MAC:L), senza alterare l'impatto sulla disponibilità del servizio."
+                "justification": "L'assenza di rate limiting e lockout rimuove ogni barriera contro attacchi automatizzati di brute force e credential stuffing ad alta frequenza su Attack Complexity (AC), senza alterare Availability (A)."
               }
             }
           ]
@@ -434,7 +434,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MAV": "A", "MPR": "L" },
-                "justification": "Blocco centralizzato a livello account impedisce accesso anonimo da Internet richiedendo contesto interno (MAV:A, MPR:L)."
+                "justification": "Il blocco centralizzato a livello account impedisce l'accesso anonimo da Internet richiedendo contesto interno su Attack Vector (AV) e Privileges Required (PR)."
               }
             },
             {
@@ -444,7 +444,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MAV": "N", "MPR": "N" },
-                "justification": "Risorsa esposta direttamente su rete pubblica senza autenticazione richiesta (MAV:N, MPR:N)."
+                "justification": "Risorsa esposta direttamente su rete pubblica senza autenticazione richiesta su Attack Vector (AV) e Privileges Required (PR)."
               }
             }
           ]
@@ -462,7 +462,7 @@
               "linked_countermeasures": ["CTRL-ENC-REST"],
               "triage_cvss_impact": {
                 "modified_metrics": {},
-                "justification": "Mitigazione modellata tramite contromisura collegata CTRL-ENC-REST senza modifica diretta delle metriche per evitare double-counting."
+                "justification": "Mitigazione applicata tramite la contromisura collegata Cifratura at Rest in 3. Contromisure Pertinenti, che riduce l'impatto su Confidentiality (C) evitando sovrapposizioni."
               }
             },
             {
@@ -482,7 +482,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MC": "H" },
-                "justification": "Assenza di cifratura rende i dati direttamente leggibili in caso di accesso indebito (MC:H)."
+                "justification": "L'assenza di cifratura rende i dati direttamente leggibili in caso di accesso indebito su Confidentiality (C)."
               }
             }
           ]
@@ -507,7 +507,7 @@
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MAC": "H" },
-                "justification": "Normalizzazione di reverse proxy o API gateway aumenta la complessità di sfruttamento (MAC:H)."
+                "justification": "La normalizzazione tramite reverse proxy o API gateway innalza Attack Complexity (AC)."
               }
             },
             {
@@ -535,7 +535,7 @@
               "linked_countermeasures": ["CTRL-SIEM"],
               "triage_cvss_impact": {
                 "modified_metrics": {},
-                "justification": "Mitigazione modellata tramite contromisura collegata CTRL-SIEM senza modifica diretta delle metriche per evitare double-counting."
+                "justification": "Controllo di rilevamento applicato tramite Centralized Logging & SIEM Integration in 3. Contromisure Pertinenti, che riduce i tempi di scoperta (MTTD) lasciando invariato il punteggio CVSS."
               }
             },
             {

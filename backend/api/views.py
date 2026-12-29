@@ -8,6 +8,8 @@ from .engine import (
     TECH_QUESTIONS_FILE,
     calculate_real_risk,
     clean_vulnerability_record,
+    enrich_countermeasures_for_api,
+    enrich_triage_questions_for_api,
     is_valid_cvss3_vector,
     load_cvss_submetrics,
     load_triage_families,
@@ -33,6 +35,14 @@ def get_data(request):
     questions = _load_json(QUESTIONS_FILE, {})
     tech_questions = _load_json(TECH_QUESTIONS_FILE, {})
 
+    cm_map = {
+        cm["id"]: cm
+        for cm in cms
+        if isinstance(cm, dict) and cm.get("id")
+    }
+    enriched_cms = enrich_countermeasures_for_api(cms, cm_map)
+    enriched_tech_questions = enrich_triage_questions_for_api(tech_questions, cm_map)
+
     valid_vulns = [
         clean_vulnerability_record(v)
         for v in raw_vulns
@@ -41,10 +51,10 @@ def get_data(request):
 
     return Response({
         "vulnerabilities": valid_vulns,
-        "countermeasures": cms,
+        "countermeasures": enriched_cms,
         "cvss_submetrics": submetrics,
         "context_questions": questions,
-        "technical_triage_questions": tech_questions,
+        "technical_triage_questions": enriched_tech_questions,
     })
 
 

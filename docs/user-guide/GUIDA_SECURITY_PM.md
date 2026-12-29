@@ -19,17 +19,15 @@ Nei tavoli di triage capita spesso che:
 4. Concordare un punteggio difendibile e copiare il **verbale pronto per Jira o Confluence**.
 
 ### La Barra in Alto (sempre visibile)
-Appena selezioni una vulnerabilità, nella barra superiore vedi in tempo reale **4 indicatori**:
-- **`Base CVSS`** *(diventa **`Catalogo → 1. Profilazione & CVSS`** se modifichi almeno una metrica in **`1. Profilazione & CVSS`**)*: il punteggio teorico di partenza della vulnerabilità, e l'eventuale punteggio ricalcolato dopo la profilazione operativa.
-- **`Contextualized`**: il punteggio finale dopo la profilazione in **`1. Profilazione & CVSS`**, eventuali aggravanti/mitigazioni emerse in **`2. Domande Triage Ingegneria`** e contromisure attive in **`3. Contromisure Pertinenti`**.
-  - Rosso (`9.0 – 10.0`): Critical
-  - Arancione (`7.0 – 8.9`): High
-  - Giallo (`4.0 – 6.9`): Medium
-  - Verde (`0.0 – 3.9`): Low / Informational
-- **`Delta`**: la variazione complessiva rispetto al punteggio di catalogo, con il segno corretto (**`-`** verde se il rischio scende, **`+`** rosso se sale, **`0.0`** grigio se invariato).
-- **`Priorità`**: la fascia di intervento attuale da **`P1`** a **`P4`**.
+Appena selezioni una vulnerabilità, nella barra superiore vedi in tempo reale una vista **Priority-First** pensata per non confondere la priorità operativa con il punteggio Base di ServiceNow:
+- **`Priorità Risultante`** (`P1`–`P4`) con stato sintetico del contesto:
+  - **`Mitigata dal contesto`** (verde)
+  - **`Aggravata dal contesto`** (rosso)
+  - **`Allineata al Base CVSS`** (grigio)
+- **`Base CVSS (ServiceNow)`**: il punteggio teorico di partenza della vulnerabilità (con eventuale valore di catalogo barrato se hai ricalibrato almeno una metrica in **`1. Profilazione & CVSS`**) e relativa fascia di gravità.
+- **`Indice Contestuale (Audit)`** *(pillola discreta sulla destra)*: mostra l'indice numerico interno di reattività al contesto e il relativo **`Δ`**. È un dato di solo supporto/audit e **non va copiato nel campo Base Score di ServiceNow**.
 
-Sulla destra della barra dei Tab trovi anche il pulsante rapido **`Copia Verbale`**, sempre disponibile.
+Sulla destra della barra dei Tab trovi anche il pulsante rapido **`Copia Note AVIT`**, sempre disponibile per copiare la giustificazione pulita pronta per ServiceNow.
 
 ---
 
@@ -45,8 +43,13 @@ Sulla destra della barra dei Tab trovi anche il pulsante rapido **`Copia Verbale
    Per ciascuno degli 8 parametri (`AV`, `AC`, `PR`, `UI`, `S`, `C`, `I`, `A`):
    - Clicca prima la **macro-branca** CVSS 3.1 (es. per `AV`: `Network`, `Adjacent`, `Local` o `Physical`).
    - Poi clicca una delle **42 label ufficiali CVSS Fastweb** usate su ServiceNow (es. `Internet`, `Internet - Fastweb`, `Office`, `DataCenter`, `VPN`, `Subnet`, `Minimal –Guest`, `Social Engineering`, `Special PII`, `Significant/Dirupted`). Ogni label è mappata 1:1 al relativo valore standard CVSS v3.1.
-   - **Avvisi di attenzione (`⚠️`)**: per alcune label particolari (es. `DataCenter`, `VPN`, `Office`, `Credential of other system`, `Minimal –Guest`), compare subito sotto un breve riquadro ambra che ti ricorda cosa verificare col team prima di confermarla.
-   - **Cassetto `Esempi operativi di riferimento`**: sotto ogni metrica puoi aprire un cassetto espandibile di **sola consultazione** (non altera mai il calcolo). È pensato soprattutto per i **triage senza pentester al tavolo** (es. *Responsible Disclosure / Bug Bounty*), per verificare rapidamente se la valorizzazione arrivata da ServiceNow rispecchia davvero il caso reale o va ricalibrata.
+   - **Avvisi di attenzione (`⚠️`) e note informative (`ℹ️`)**:
+     - Per alcune label delicate (es. `Internet - Fastweb`, `Office`, `DataCenter`, `Credential of other system`, `Minimal –Guest`), compare subito sotto un riquadro **ambra** di cautela che ti ricorda cosa verificare col team prima di confermarla.
+     - Per **`AV` → `Adjacent` → `VPN`**, compare invece una **nota informativa blu** che conferma la **policy Fastweb**: la VPN Corporate è classificata come **`AV:A`** in quanto protetta da MFA obbligatorio e strumenti aziendali gestiti (ricordandoti comunque di verificare eventuali controlli applicativi o di microsegmentazione aggiuntivi).
+   - **Cassetto `Esempi operativi di riferimento` (associati 1:1 alla label scelta)**: sotto ogni metrica puoi aprire un cassetto espandibile di **sola consultazione** (non altera mai il calcolo). Gli esempi sono partizionati sulla specifica label Fastweb selezionata:
+     - In alto trovi **`Esempi per «...»`** (con il contatore `specifici / totali` sul pulsante).
+     - Subito sotto trovi **`Altri esempi della stessa fascia CVSS`**, così puoi comunque confrontare i casi delle altre label della stessa branca.
+     - È particolarmente utile nei **triage senza pentester al tavolo** (es. *Responsible Disclosure / Bug Bounty*) per verificare se la label arrivata da ServiceNow rispecchia davvero il caso reale o va ricalibrata.
    - *Esempio pratico Cloud interno*: se stai valutando una risorsa Cloud (come un `S3 Bucket` o un servizio accessibile solo da rete interna/VPC), puoi spostare `AV` da **`Network`** (`Internet`) ad **`Adjacent`** e selezionare la label Fastweb più aderente (es. `VPN` o `Subnet`).
 4. In fondo vedi il **`Vettore CVSS Calcolato`** e il pulsante **`Vai alle Domande di Triage →`**.
 
@@ -67,9 +70,9 @@ Per ogni **`Punto di Confronto`**:
   - Verde **`Mitigante`**: riduce l'esposizione o l'impatto pratico (può auto-attivare una contromisura in **`3. Contromisure Pertinenti`** o mitigare subito lo score).
   - Grigio **`Neutro`**: situazione intermedia o standard (nessuna variazione numerica).
   - Rosso **`Aggravante`**: conferma una condizione che facilita o peggiora l'attacco (alza subito il punteggio in tempo reale con Delta positivo **`+`**).
-- **Chip informativi sulle opzioni**: sotto la descrizione di alcune risposte trovi dei piccoli chip che anticipano subito l'effetto pratico:
-  - Chip verde **`Attiva: ...`**: indica quale contromisura di **`3. Contromisure Pertinenti`** verrà accesa automaticamente scegliendo quella risposta (es. `Attiva: CM-02`). Se un controllo non è compatibile con la vulnerabilità selezionata, compare una breve nota che spiega perché non viene auto-attivato.
-  - Chip colorati sulle metriche (verde per `Mitigante`, rosso per `Aggravante`): anticipano in modo sintetico il parametro CVSS interessato dalla scelta.
+- **Badge e frasi in linguaggio parlante sulle opzioni**: sotto la descrizione di alcune risposte trovi indicazioni chiare senza sigle tecniche criptiche:
+  - **Frase parlante dell'effetto** (verde per `Mitigante`, rosso per `Aggravante`, grigio per `Neutro`): spiega subito il verso (*Mitiga* / *Aggrava il contesto*) e su quali voci del Base Score incide quella risposta.
+  - Chip verde **`Attiva: ...`**: indica quale contromisura di **`3. Contromisure Pertinenti`** verrà accesa automaticamente scegliendo quella risposta (es. `Attiva: Web Application Firewall (WAF)`). Se un controllo non è compatibile con la vulnerabilità selezionata, compare una breve nota che spiega perché non viene auto-attivato.
 - **Correggere o togliere una risposta**: se hai cliccato un'opzione per sbaglio (o il team non conferma quel dettaglio), puoi **ricliccare la stessa risposta** per deselezionarla, oppure cliccare **`Azzera risposta`** su quella singola domanda. Per ripartire da zero in **`2. Domande Triage Ingegneria`** c'è il pulsante **`Azzera tutte le risposte`** in alto a destra. In entrambi i casi rientrano subito aggravanti e contromisure auto-attivate, **senza spegnere** i controlli che avevi attivato manualmente in **`3. Contromisure Pertinenti`**.
 
 Le scelte fatte qui accendono un pallino verde su **`2. Domande Triage Ingegneria`**, aggiornano subito il punteggio in alto e vengono riportate con effetto e motivazione in **`4. Sintesi & Verbale`** e nel **Verbale** finale.
@@ -100,27 +103,35 @@ Quando scorri o attivi una contromisura in **`3. Contromisure Pertinenti`**, in 
 - Accanto al controllo comparirà il badge ambra **`Aggiunta manualmente`** con l'avviso *"Controllo fuori profilo — verificare applicabilità reale"*, così resterà trasparente in riunione e nel verbale che è stata scelta oltre al suggerimento automatico.
 - Puoi sempre filtrare tra **`Tutte`**, **`Preventive`** e **`Detective`**.
 
+- **Frase parlante dell'effetto sulla scheda**: sotto la descrizione di ciascuna contromisura trovi una frase leggibile (senza sigle tecniche Environmental) che indica subito se il controllo *Mitiga* il contesto e su quali voci incide, oppure se è un controllo `Detective` dedicato al monitoraggio.
+
 > Consiglio operativo: attiva **solo** le contromisure confermate dal team (meglio se con una breve evidenza o conferma di Ingegneria). Se un controllo è "previsto tra 3 mesi", non va acceso come mitigazione già attiva.
 
 ---
 
 ### Tab `4. Sintesi & Verbale` — *"Qual è la decisione finale da verbalizzare?"*
 
-È la schermata conclusiva da proiettare o leggere prima di chiudere la riunione:
-- **Cerchio del `Contextualized Severity Score`**: punteggio finale e fascia (`Critical`, `High`, `Medium`, `Low`, `None`).
-- **3 riquadri di confronto**:
-  - **`Base CVSS (Catalogo)`** *(oppure **`Base CVSS (Catalogo → 1. Profilazione & CVSS)`** con **`Delta 1. Profilazione & CVSS`** se hai modificato metriche in **`1. Profilazione & CVSS`**; altrimenti vedi *"Confermato in 1. Profilazione & CVSS"*).*
-  - **`Delta Contromisure`** *(diventa **`Delta Complessivo`** se hai modificato **`1. Profilazione & CVSS`** oppure hai selezionato un'aggravante in **`2. Domande Triage Ingegneria`**, con la scomposizione chiara tra **`1. Profilazione & CVSS`**, **`Aggravanti 2. Domande Triage Ingegneria`** e **`Mitigazioni`**).* Il segno mostra **`-`** se il rischio scende, **`+`** se sale, **`0.0`** se invariato.
-  - **`Priorità Concordata`** (`P1`–`P4`).
-- **`Guida Operativa Ingegneria`**: indicazione concreta coerente con il punteggio e le mitigazioni attive (incluso il caso **`0.0`**, trattato come finding informativo **`P4 - Informational / None`** senza urgenze fittizie).
-- **`Tracciabilità Tecnica dei Vettori CVSS`**:
-  - Mostra sempre il **`Vettore Base di Catalogo`**: se non hai toccato le metriche in **`1. Profilazione & CVSS`**, compare il badge verde **`Confermato invariato in 1. Profilazione & CVSS`**.
-  - Se in **`1. Profilazione & CVSS`** hai modificato almeno una metrica (es. `AV` da `Network` ad `Adjacent`), compare il riquadro ambra **`Vettore Base Profilato (1. Profilazione & CVSS)`** con il punteggio ricalcolato, il **`Delta 1. Profilazione & CVSS`** e i **chip riassuntivi** delle metriche cambiate insieme alla label Fastweb scelta (es. `AV: N → A — VPN`).
-  - Se in **`2. Domande Triage Ingegneria`** hai selezionato almeno una risposta **`Aggravante`** che peggiora il contesto, compare il riquadro rosso **`Vettore con Aggravanti (2. Domande Triage Ingegneria)`** con il punteggio aggiornato verso l'alto e il badge **`Delta 2. Domande Triage Ingegneria: +...`**.
-  - Sotto trovi il riepilogo **`Profilazione CVSS Fastweb (1. Profilazione & CVSS)`** con tutte e 8 le label ufficiali selezionate.
-  - Mostra il **`Vettore Ambientale Modificato`** e l'elenco **`Effetti delle Contromisure Attive`** (dove i controlli accesi da **`2. Domande Triage Ingegneria`** mostrano anche il badge **`Attivata da 2. Domande Triage Ingegneria`**).
-- **`Riscontri Tecnici della Condivisione`**: riepiloga ogni risposta registrata in **`2. Domande Triage Ingegneria`** con domanda, opzione scelta, badge (`Mitigante`/`Neutro`/`Aggravante`), effetto sul punteggio e motivazione sintetica.
-- Pulsante **`Copia Verbale per Ingegneria`**: copia il riassunto completo in formato Markdown ordinato, pronto da incollare in **Jira**, **Confluence** o per evidenza **Audit**. Oltre al confronto **Catalogo → 1. Profilazione & CVSS → Aggravanti (2. Domande Triage Ingegneria) → Ambientale** e al **`Delta Complessivo vs Catalogo`** scomposto (`1. Profilazione & CVSS`, `Aggravanti 2. Domande Triage Ingegneria`, `Mitigazioni`), il verbale usa ovunque i veri titoli dei Tab, include la sezione **`Profilazione Operativa CVSS Fastweb (1. Profilazione & CVSS)`** con tutte e 8 le metriche e la relativa label ufficiale Fastweb scelta (anche quando la lettera CVSS è rimasta invariata), e riporta i dettagli completi di ogni riscontro del tavolo insieme al tag `(Attivata da 2. Domande Triage Ingegneria)` sulle contromisure auto-attivate.
+È la schermata conclusiva da proiettare o leggere prima di chiudere la riunione, organizzata in logica **Priority-First**:
+
+- **Riquadro principale in alto (Priority-First)**:
+  - **`Priorità Risultante`** (`P1`–`P4`) in grande evidenza con stato sintetico del contesto (*Mitigata dal contesto*, *Aggravata dal contesto* o *Allineata al Base CVSS*).
+  - **`Base CVSS Fastweb (riferimento ServiceNow)`** ben distinto (mostra **`Confermato invariato`** oppure **`Ricalibrato da catalogo ...`** se hai modificato metriche in **`1. Profilazione & CVSS`**).
+  - **`Guida Operativa Ingegneria`**: indicazione concreta coerente con la priorità e le mitigazioni attive (incluso il caso **`0.0`**, trattato come finding informativo **`P4 - Informational / None`** senza urgenze fittizie).
+  - Anteprima **`Note Giustificative per AVIT (ServiceNow)`** e pulsante primario **`Copia Note AVIT`**: copia un testo semplice pronto da incollare direttamente nel campo Note dell'AVIT su ServiceNow, **senza** punteggi di audit né vettori interni che potrebbero confondere i campi Base Score.
+- **Schede centrali in linguaggio parlante**:
+  - **`Profilazione CVSS Fastweb (1. Profilazione & CVSS)`**: riepiloga tutte e 8 le label ufficiali Fastweb selezionate (evidenziando in ambra quelle ricalibrate rispetto al catalogo).
+  - **`Contromisure di 3. Contromisure Pertinenti`**: elenca ogni controllo attivo con badge `Preventive`/`Detective` (e **`Attivata da 2. Domande Triage Ingegneria`** se acceso dal Tab 2), frase parlante dell'effetto e motivazione.
+  - **`Riscontri di 2. Domande Triage Ingegneria`**: riepiloga ogni risposta registrata con domanda, opzione scelta, badge (`Mitigante`/`Neutro`/`Aggravante`), frase parlante dell'effetto e motivazione sintetica.
+- **Pannello collassabile `Dettaglio Tecnico & Audit CVSS`** *(chiuso di default)*:
+  - Cliccalo quando ti serve consultare i dati tecnici di audit interno: **`Contextualized Score (Audit)`**, i 3 delta scomposti (**`Delta 1. Profilazione & CVSS`**, **`Delta Aggravanti Triage`**, **`Delta Contromisure`**), i vettori tecnici (**`Vettore Base di Catalogo`**, eventuale **`Vettore Base Profilato (1. Profilazione & CVSS)`**, eventuale **`Vettore con Aggravanti (2. Domande Triage Ingegneria)`**, **`Vettore Tecnico Contestualizzato (Audit)`**) e il **`Dettaglio Effetti Tecnici Raw (Audit)`**.
+  - All'interno trovi il pulsante secondario **`Copia Verbale Tecnico completo`**.
+
+#### Quando usare `Copia Note AVIT` vs `Copia Verbale Tecnico completo`
+
+| Pulsante | Dove lo trovi | Cosa contiene | Quando usarlo |
+|---|---|---|---|
+| **`Copia Note AVIT`** *(primario)* | Barra dei Tab e in alto in **`4. Sintesi & Verbale`** | Testo semplice pulito con priorità risultante, guida operativa, **`Base CVSS Fastweb (riferimento ServiceNow)`**, tutte e 8 le label Fastweb, riscontri di **`2. Domande Triage Ingegneria`** e contromisure di **`3. Contromisure Pertinenti`**. **Nessun** punteggio *Contextualized*, delta o sigla tecnica di audit. | Quando devi incollare la giustificazione direttamente nel campo **Note dell'AVIT su ServiceNow** senza rischiare di confondere il Base Score ufficiale. |
+| **`Copia Verbale Tecnico completo`** *(secondario)* | Dentro il pannello espandibile **`Dettaglio Tecnico & Audit CVSS`** in **`4. Sintesi & Verbale`** | Verbale completo in Markdown con priorità, profilazione Fastweb, riscontri, contromisure **e** la sezione finale di audit con vettori tecnici, **`Indice Contestuale (Audit)`**, delta scomposti e dettagli raw. | Quando vuoi archiviare l'evidenza tecnica completa su **Jira**, **Confluence** o per revisioni **Audit / 2LoD**. |
 
 #### Come leggere le Priorità attuali (`P1`–`P4`)
 - **`P1 - Critical Priority`** (score `9.0 – 10.0`): intervento immediato / hotfix o contenimento perimetrale prioritario.
@@ -146,7 +157,7 @@ Quando scorri o attivi una contromisura in **`3. Contromisure Pertinenti`**, in 
 3. **Tab `3. Contromisure Pertinenti`**:
    - Attiva solo ciò che è confermato in produzione, ad esempio **`Web Application Firewall (WAF)`** (`Preventive`) o **`Content Security Policy (CSP)`** (`Preventive`).
    - Se presente, attiva **`Centralized Logging & SIEM Integration`** (`Detective`): vedrai che resterà tracciata nel verbale senza modificare lo score numerico.
-4. **Tab `4. Sintesi & Verbale`**: controlla il `Contextualized` score ridotto, la `Priorità Concordata` e clicca **`Copia Verbale per Ingegneria`** per incollare la decisione nel ticket Jira.
+4. **Tab `4. Sintesi & Verbale`**: verifica la **`Priorità Risultante`** e clicca **`Copia Note AVIT`** per ServiceNow (oppure apri **`Dettaglio Tecnico & Audit CVSS`** e usa **`Copia Verbale Tecnico completo`** per Jira/Confluence).
 
 ---
 
@@ -159,7 +170,7 @@ Quando scorri o attivi una contromisura in **`3. Contromisure Pertinenti`**, in 
 3. **Tab `3. Contromisure Pertinenti`**:
    - Verifica se sono attive **`Cifratura at Rest`** (`Preventive`) e **`Network Segmentation & Microsegmentation`** (`Preventive`).
    - Se serve indicare una difesa aggiuntiva confermata ma non suggerita automaticamente, usa **`Mostra tutte (16)`** e attivala (comparirà il badge **`Aggiunta manualmente`**).
-4. **Tab `4. Sintesi & Verbale`**: confronta `Base CVSS` vs `Contextualized`, verifica la guida operativa e clicca **`Copia Verbale per Ingegneria`** per condividere il razionale con Cloud Engineering e sicurezza.
+4. **Tab `4. Sintesi & Verbale`**: verifica la **`Priorità Risultante`** accanto al **`Base CVSS Fastweb (riferimento ServiceNow)`** e usa **`Copia Note AVIT`** per ServiceNow (o **`Copia Verbale Tecnico completo`** dal pannello **`Dettaglio Tecnico & Audit CVSS`** per condividere l'evidenza completa su Jira/Confluence).
 
 ---
 

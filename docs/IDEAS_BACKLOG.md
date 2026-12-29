@@ -32,7 +32,7 @@
 |---|---|---|---|---|---|
 | `IDEA-15` | **Tab 2 Attivo ↔ Tab 3**: auto-attivazione contromisure da Mitiganti, Aggravanti real-time su score/delta & Reset risposte | `P1` | `IDEA-08` | `Validata` | Medio |
 | `IDEA-16` | **CVSS Fastweb (Label Custom Aziendali)**: mappatura 1:1 su CVSS 3.1, allineamento ServiceNow & link a mitiganti/aggravanti | `P1` | `IDEA-15` | `Validata` | Medio |
-| `IDEA-18` | **UI Priority-First, Linguaggio Parlante PM & Note AVIT**: rimozione sigle Environmental in primo piano, associazione 1:1 Esempi→Label Fastweb, allineamento VPN Corporate (`AV:A`) | `P1` | `IDEA-16` | `Analisi` | Basso-Medio |
+| `IDEA-18` | **UI Priority-First, Linguaggio Parlante PM & Note AVIT**: rimozione sigle Environmental in primo piano, associazione 1:1 Esempi→Label Fastweb, allineamento VPN Corporate (`AV:A`) | `P1` | `IDEA-16` | `Validata` | Basso-Medio |
 | `IDEA-17` | **Revisione Tassonomia CVSS verso Rischio Tecnico**: disaccoppiamento dal rischio business (es. Confidenzialità) | `P2` | `IDEA-16` | `Inbox` | Basso-Medio |
 | `IDEA-13` | **Modello di Priority a 6 Livelli & Risk SLA Matrix (Req. 20 — 2LoD & Legge 90/2024 ACN)** | `P1` | — | `Analisi` | Medio |
 | `IDEA-14` | **Selettore Scenario Operativo** (Segnalazione Esterna/Destrutturata vs Penetration Test Strutturato) | `P1` | `IDEA-13` | `Analisi` | Basso-Medio |

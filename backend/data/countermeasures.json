@@ -2,11 +2,11 @@
   "metadata": {
     "title": "Catalogo Contromisure di Sicurezza Operative e Mitigazioni CVSS",
     "version": "2.0.0",
-    "description": "Catalogo normalizzato di controlli preventivi e detective con specifica tecnica dettagliata, mappatura CWE rigorosa e differenziazione degli impatti sul punteggio CVSS Environmental.",
+    "description": "Catalogo normalizzato di controlli preventivi e detective con specifica tecnica dettagliata, mappatura CWE rigorosa e differenziazione degli impatti sul rischio contestualizzato.",
     "taxonomy": {
       "Preventive": {
-        "definition": "Controlli di mitigazione attiva che intervengono prima o durante il flusso di attacco, modificando la complessità, i privilegi o l'impatto tecnico con riduzione quantificabile sul punteggio CVSS Ambientale.",
-        "cvss_behavior": "Modifica i parametri CVSS Modified (MAC, MPR, MUI, MC, MI, MA)."
+        "definition": "Controlli di mitigazione attiva che intervengono prima o durante il flusso di attacco, modificando la complessità, i privilegi o l'impatto tecnico con riduzione quantificabile sul punteggio di rischio contestualizzato.",
+        "cvss_behavior": "Mitiga il contesto agendo sulle dimensioni del profilo base: Attack Vector (AV), Attack Complexity (AC), Privileges Required (PR), User Interaction (UI), Confidentiality (C), Integrity (I) e Availability (A)."
       },
       "Detective": {
         "definition": "Controlli di visibilità, logging e telemetria che registrano, correlano e allertano sulle attività malevole, riducendo MTTD (Mean Time To Detect) e Dwell Time senza impedire l'exploit originario.",
@@ -66,8 +66,8 @@
           "MAC": "H",
           "MA": "L"
         },
-        "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score",
-        "justification": "Il WAF non corregge il codice vulnerabile alla radice, ma costringe l'attaccante a sviluppare tecniche complesse di bypass o offuscamento (MAC da Low a High) e neutralizza richieste anomale massive salvaguardando la continuità del servizio (MA=L)."
+        "cvss_score_effect": "Mitiga il contesto su Attack Complexity (AC) e Availability (A)",
+        "justification": "Il WAF non corregge il codice vulnerabile alla radice, ma costringe l'attaccante a sviluppare tecniche complesse di bypass o offuscamento innalzando Attack Complexity (AC) e neutralizza richieste anomale massive salvaguardando la continuità del servizio su Availability (A)."
       },
       "operational_metrics": {
         "prevention_capability": "Blocco proattivo pre-routing applicativo",
@@ -124,8 +124,8 @@
           "MAV": "A",
           "MAC": "H"
         },
-        "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score",
-        "justification": "La segmentazione di rete confina la raggiungibilità del servizio alla rete adiacente o al segmento autorizzato (MAV=A) e impedisce la propagazione automatica e il pivot diretto costringendo l'attaccante a percorsi complessi di attraversamento (MAC=H), senza implicare interazione utente."
+        "cvss_score_effect": "Mitiga il contesto su Attack Vector (AV) e Attack Complexity (AC)",
+        "justification": "La segmentazione di rete confina la raggiungibilità del servizio alla rete adiacente o al segmento autorizzato su Attack Vector (AV) e impedisce la propagazione automatica e il pivot diretto costringendo l'attaccante a percorsi complessi di attraversamento su Attack Complexity (AC), senza implicare interazione utente."
       },
       "operational_metrics": {
         "prevention_capability": "Confinamento volumetrico del perimetro d'attacco",
@@ -161,8 +161,8 @@
         "modified_metrics": {
           "MA": "L"
         },
-        "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score su disponibilità",
-        "justification": "Assorbe il volume di traffico distruttivo all'edge preservando la capacità di calcolo del backend, riducendo l'impatto sulla disponibilità a un degrado marginale controllato (MA=L)."
+        "cvss_score_effect": "Mitiga il contesto su Availability (A)",
+        "justification": "Assorbe il volume di traffico distruttivo all'edge preservando la capacità di calcolo del backend, riducendo l'impatto su Availability (A) a un degrado marginale controllato."
       },
       "operational_metrics": {
         "prevention_capability": "Filtraggio volumetrico all'edge",
@@ -205,8 +205,8 @@
         "modified_metrics": {
           "MAC": "H"
         },
-        "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score",
-        "justification": "Impedisce l'invio di payload con strutture arbitrarie o parametri sporchi verso il backend. L'attaccante è costretto a trovare falle puramente logiche all'interno di valori perfettamente validi per lo schema (MAC=H)."
+        "cvss_score_effect": "Mitiga il contesto su Attack Complexity (AC)",
+        "justification": "Impedisce l'invio di payload con strutture arbitrarie o parametri sporchi verso il backend. L'attaccante è costretto a trovare falle puramente logiche all'interno di valori perfettamente validi per lo schema, innalzando Attack Complexity (AC)."
       },
       "operational_metrics": {
         "prevention_capability": "Scarto immediato di richieste con contratti non validi",
@@ -254,8 +254,8 @@
         "modified_metrics": {
           "MAC": "H"
         },
-        "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score",
-        "justification": "Rende inutile il solo possesso di password rubate o generate via brute force. L'attaccante deve condurre attacchi AiTM (Adversary in the Middle) sofisticati o session hijacking in real-time (MAC=H)."
+        "cvss_score_effect": "Mitiga il contesto su Attack Complexity (AC)",
+        "justification": "Rende inutile il solo possesso di password rubate o generate via brute force. L'attaccante deve condurre attacchi AiTM (Adversary in the Middle) sofisticati o session hijacking in real-time, innalzando Attack Complexity (AC)."
       },
       "operational_metrics": {
         "prevention_capability": "Blocco categorico di accessi basati su sole credenziali statiche",
@@ -306,8 +306,8 @@
         "modified_metrics": {
           "MPR": "H"
         },
-        "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score su privilegi",
-        "justification": "Elimina la presenza di password amministrative cablate o statiche. Qualsiasi azione richiede l'elevazione supervisionata con diritti di Domain o Enterprise Admin (MPR=H)."
+        "cvss_score_effect": "Mitiga il contesto su Privileges Required (PR)",
+        "justification": "Elimina la presenza di password amministrative cablate o statiche. Qualsiasi azione richiede l'elevazione supervisionata con diritti di Domain o Enterprise Admin, innalzando Privileges Required (PR)."
       },
       "operational_metrics": {
         "prevention_capability": "Impedisce il login diretto non mediato con privilegi elevati",
@@ -351,8 +351,8 @@
           "MAC": "H",
           "MA": "L"
         },
-        "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score",
-        "justification": "Eleva la complessità per attacchi automatizzati di brute-force e credential stuffing limitando i tentativi per unità di tempo (MAC=H) e contiene i picchi volumetrici preservando la disponibilità del servizio per gli utenti legittimi (MA=L)."
+        "cvss_score_effect": "Mitiga il contesto su Attack Complexity (AC) e Availability (A)",
+        "justification": "Eleva Attack Complexity (AC) contro attacchi automatizzati di brute-force e credential stuffing limitando i tentativi per unità di tempo e contiene i picchi volumetrici preservando Availability (A) per gli utenti legittimi."
       },
       "operational_metrics": {
         "prevention_capability": "Strozzatura immediata di pattern di traffico anomalo",
@@ -398,8 +398,8 @@
         "modified_metrics": {
           "MC": "L"
         },
-        "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score su confidenzialità",
-        "justification": "Rende i dati incomprensibili e inutilizzabili in caso di furto diretto di dischi, backup, snapshot o Object Storage protetto da policy KMS dedicata, declassando l'impatto sulla confidenzialità (MC=L). Nota: la cifratura at-rest/TDE non mitiga vulnerabilità di SQL Injection, poiché le query vengono eseguite tramite il motore DB autenticato che decifra i dati in modo trasparente."
+        "cvss_score_effect": "Mitiga il contesto su Confidentiality (C)",
+        "justification": "Rende i dati incomprensibili e inutilizzabili in caso di furto diretto di dischi, backup, snapshot o Object Storage protetto da policy KMS dedicata, riducendo l'impatto su Confidentiality (C). Nota: la cifratura at-rest/TDE non mitiga vulnerabilità di SQL Injection, poiché le query vengono eseguite tramite il motore DB autenticato che decifra i dati in modo trasparente."
       },
       "operational_metrics": {
         "prevention_capability": "Protezione matematica dell'informazione memorizzata",
@@ -464,8 +464,8 @@
         "modified_metrics": {
           "MC": "L"
         },
-        "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score su confidenzialità",
-        "justification": "Neutralizza i rischi di intercettazione passiva, sniffing di rete e attacchi Man-in-the-Middle su dorsali o reti locali condivise, preservando la confidenzialità (MC=L)."
+        "cvss_score_effect": "Mitiga il contesto su Confidentiality (C)",
+        "justification": "Neutralizza i rischi di intercettazione passiva, sniffing di rete e attacchi Man-in-the-Middle su dorsali o reti locali condivise, riducendo l'impatto su Confidentiality (C)."
       },
       "operational_metrics": {
         "prevention_capability": "Cifratura end-to-end su ogni sessione di rete",
@@ -516,8 +516,8 @@
         "modified_metrics": {
           "MI": "L"
         },
-        "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score su integrità",
-        "justification": "Rileva e rigetta immediatamente qualsiasi payload o token manomesso prima che venga elaborato dalla logica transazionale, abbattendo l'impatto sulla compromissione dell'integrità (MI=L)."
+        "cvss_score_effect": "Mitiga il contesto su Integrity (I)",
+        "justification": "Rileva e rigetta immediatamente qualsiasi payload o token manomesso prima che venga elaborato dalla logica transazionale, riducendo l'impatto su Integrity (I)."
       },
       "operational_metrics": {
         "prevention_capability": "Scarto di dati alterati all'atto della verifica della firma",
@@ -615,8 +615,8 @@
           "MAC": "H",
           "MPR": "H"
         },
-        "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score",
-        "justification": "Limita fortemente i vettori e le chiamate di sistema utilizzabili dopo la compromissione iniziale. Richiede bypass di protezioni kernel (MAC=H) e permessi elevati non presenti nel container o sull'utenza ristretta (MPR=H)."
+        "cvss_score_effect": "Mitiga il contesto su Attack Complexity (AC) e Privileges Required (PR)",
+        "justification": "Limita fortemente i vettori e le chiamate di sistema utilizzabili dopo la compromissione iniziale. Richiede bypass di protezioni kernel innalzando Attack Complexity (AC) e permessi elevati non presenti nel container o sull'utenza ristretta su Privileges Required (PR)."
       },
       "operational_metrics": {
         "prevention_capability": "Inibizione a livello kernel di operazioni malevole",
@@ -692,8 +692,8 @@
         "modified_metrics": {
           "MAC": "H"
         },
-        "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score",
-        "justification": "Impedisce al browser della vittima di eseguire codice malevolo iniettato. Per superare una CSP restrittiva con nonce, l'attaccante deve reperire gadget script complessi o vulnerabilità nel codice fidato (MAC=H)."
+        "cvss_score_effect": "Mitiga il contesto su Attack Complexity (AC)",
+        "justification": "Impedisce al browser della vittima di eseguire codice malevolo iniettato. Per superare una CSP restrittiva con nonce, l'attaccante deve reperire gadget script complessi o vulnerabilità nel codice fidato, innalzando Attack Complexity (AC)."
       },
       "operational_metrics": {
         "prevention_capability": "Blocco dell'esecuzione di script non autorizzati nel browser",
@@ -744,8 +744,8 @@
         "modified_metrics": {
           "MAC": "H"
         },
-        "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score",
-        "justification": "Opera dall'interno del runtime applicativo intercettando e bloccando pattern di exploit anomali in memoria, innalzando la complessità di sfruttamento (MAC=H). In ottica conservativa non riduce le metriche di impatto (MC/MI), poiché un filtro runtime non abbatte i permessi dell'utenza applicativa né la sensibilità dei dati qualora venga bypassato."
+        "cvss_score_effect": "Mitiga il contesto su Attack Complexity (AC)",
+        "justification": "Opera dall'interno del runtime applicativo intercettando e bloccando pattern di exploit anomali in memoria, innalzando Attack Complexity (AC). In ottica conservativa non riduce Confidentiality (C) o Integrity (I), poiché un filtro runtime non abbatte i permessi dell'utenza applicativa né la sensibilità dei dati qualora venga bypassato."
       },
       "operational_metrics": {
         "prevention_capability": "Terminazione immediata del thread malevolo all'interno dell'app",
@@ -780,8 +780,8 @@
           "MAC": "H",
           "MI": "L"
         },
-        "cvss_score_effect": "Riduzione numerica su CVSS Environmental Score su integrità e complessità",
-        "justification": "Separa i dati dal codice della query a livello di compilazione DB. Tentare di alterare la struttura della query è vano; l'impatto su integrità è minimizzato (MI=L) e la complessità di attacco innalzata al massimo (MAC=H)."
+        "cvss_score_effect": "Mitiga il contesto su Attack Complexity (AC) e Integrity (I)",
+        "justification": "Separa i dati dal codice della query a livello di compilazione DB. Tentare di alterare la struttura della query è vano: l'impatto su Integrity (I) è minimizzato e Attack Complexity (AC) viene innalzata."
       },
       "operational_metrics": {
         "prevention_capability": "Neutralizzazione strutturale dell'alterazione sintattica della query",

@@ -60,6 +60,35 @@ METRIC_MITIGATION_RANK = {
 }
 
 REQUIRED_BASE_METRICS = ("AV", "AC", "PR", "UI", "S", "C", "I", "A")
+
+BASE_METRIC_PLAIN_NAMES = {
+    "AV": "Attack Vector (AV)",
+    "AC": "Attack Complexity (AC)",
+    "PR": "Privileges Required (PR)",
+    "UI": "User Interaction (UI)",
+    "S": "Scope (S)",
+    "C": "Confidentiality (C)",
+    "I": "Integrity (I)",
+    "A": "Availability (A)",
+}
+
+REQUIREMENT_TO_BASE = {
+    "CR": "C",
+    "IR": "I",
+    "AR": "A",
+}
+
+REQUIREMENT_TO_MODIFIED = {
+    "CR": "MC",
+    "IR": "MI",
+    "AR": "MA",
+}
+
+REQUIREMENT_PLAIN_ASPECT = {
+    "C": "criticità dei dati",
+    "I": "criticità dell'integrità",
+    "A": "criticità del servizio",
+}
 CWE_CODE_RE = re.compile(r"^CWE-(\d+)$", re.IGNORECASE)
 SERVICENOW_SYS_ID_RE = re.compile(r"^[0-9a-fA-F]{32}$")
 BR_TAG_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
@@ -808,6 +837,579 @@ def _is_strictly_more_severe(rank_key, candidate_val, current_val):
     return cand_rank < curr_rank
 
 
+def _extract_base_metric_dimensions(env_keys):
+    """Map environmental keys onto ordered unique Base metric dimensions plus mod/req sets."""
+    mod_bases = set()
+    req_bases = set()
+    for raw_key in env_keys or ():
+        if not isinstance(raw_key, str):
+            continue
+        k = raw_key.strip().upper()
+        if k in MODIFIED_TO_BASE:
+            mod_bases.add(MODIFIED_TO_BASE[k])
+        elif k in REQUIREMENT_TO_BASE:
+            req_bases.add(REQUIREMENT_TO_BASE[k])
+        elif k in REQUIRED_BASE_METRICS:
+            mod_bases.add(k)
+    involved = mod_bases | req_bases
+    ordered = [m for m in REQUIRED_BASE_METRICS if m in involved]
+    return ordered, mod_bases, req_bases
+
+
+def _join_italian_conjunction(items):
+    if not items:
+        return ""
+    if len(items) == 1:
+        return items[0]
+    if len(items) == 2:
+        return f"{items[0]} e {items[1]}"
+    return f"{', '.join(items[:-1])} e {items[-1]}"
+
+
+def format_affected_base_metrics(env_keys):
+    """Format environmental keys as human-readable Base Score metric names with Italian conjunctions."""
+    ordered, mod_bases, req_bases = _extract_base_metric_dimensions(env_keys)
+    total = len(ordered)
+    phrases = []
+    for base_k in ordered:
+        plain_name = BASE_METRIC_PLAIN_NAMES[base_k]
+        if base_k in REQUIREMENT_PLAIN_ASPECT:
+            aspect = REQUIREMENT_PLAIN_ASPECT[base_k]
+            has_mod = base_k in mod_bases
+            has_req = base_k in req_bases
+            if has_mod and not has_req:
+                phrases.append(plain_name)
+            elif has_mod and has_req:
+                if total == 1:
+                    phrases.append(f"{plain_name} e {aspect}")
+                else:
+                    phrases.append(f"{plain_name} (inclusa {aspect})")
+            else:
+                phrases.append(f"{plain_name} ({aspect})")
+        else:
+            phrases.append(plain_name)
+    return _join_italian_conjunction(phrases)
+
+
+def _get_phase1_effective_impact(req_key, baseline_fn, aggravated_metrics=None, declared_mods=None):
+    """Return the effective Phase 1 impact value ('N', 'L', 'H') for a CR/IR/AR requirement key."""
+    mod_impact_key = REQUIREMENT_TO_MODIFIED.get(req_key)
+    if not mod_impact_key:
+        return None
+    base_impact = baseline_fn(mod_impact_key) if callable(baseline_fn) else None
+    if isinstance(aggravated_metrics, dict) and mod_impact_key in aggravated_metrics:
+        return aggravated_metrics[mod_impact_key]
+    if isinstance(declared_mods, dict) and mod_impact_key in declared_mods and base_impact is not None:
+        cand_val = declared_mods[mod_impact_key]
+        if _is_strictly_more_severe(ENV_TO_RANK_KEY[mod_impact_key], cand_val, base_impact):
+            return cand_val
+    return base_impact
+
+
+def _get_phase2_effective_impact(req_key, phase1_state, phase2_state, declared_mods=None):
+    """Return the effective Phase 2 impact value ('N', 'L', 'H') for a CR/IR/AR requirement key."""
+    mod_impact_key = REQUIREMENT_TO_MODIFIED.get(req_key)
+    if not mod_impact_key:
+        return None
+    base_impact_key = REQUIREMENT_TO_BASE[req_key]
+    p1 = phase1_state if isinstance(phase1_state, dict) else {}
+    p2 = phase2_state if isinstance(phase2_state, dict) else {}
+    if mod_impact_key in p2:
+        return p2[mod_impact_key]
+    if base_impact_key in p2:
+        return p2[base_impact_key]
+    p1_impact = p1.get(mod_impact_key, p1.get(base_impact_key))
+    if isinstance(declared_mods, dict) and mod_impact_key in declared_mods and p1_impact is not None:
+        cand_val = declared_mods[mod_impact_key]
+        if _is_strictly_stronger(ENV_TO_RANK_KEY[mod_impact_key], cand_val, p1_impact):
+            return cand_val
+    return p1_impact
+
+
+def _evaluate_mitigation_keys(declared_mods, phase1_state, phase2_state):
+    """Classify declared mitigation environmental keys into (effective, superseded, already_covered)."""
+    eff_keys = []
+    sup_keys = []
+    cov_keys = []
+    if not isinstance(declared_mods, dict):
+        return eff_keys, sup_keys, cov_keys
+    p1 = phase1_state if isinstance(phase1_state, dict) else {}
+    p2 = phase2_state if isinstance(phase2_state, dict) else {}
+    for mod_key, target_val in declared_mods.items():
+        rank_key = ENV_TO_RANK_KEY.get(mod_key)
+        ref_val = p1.get(mod_key)
+        if not rank_key or ref_val is None:
+            continue
+        if (
+            mod_key in REQUIREMENT_TO_MODIFIED
+            and _get_phase2_effective_impact(mod_key, p1, p2, declared_mods) == "N"
+        ):
+            cov_keys.append(mod_key)
+            continue
+        if _is_strictly_stronger(rank_key, target_val, ref_val):
+            winning_val = p2.get(mod_key, target_val)
+            if winning_val == target_val:
+                eff_keys.append(mod_key)
+            else:
+                sup_keys.append(mod_key)
+        else:
+            cov_keys.append(mod_key)
+    return eff_keys, sup_keys, cov_keys
+
+
+def _evaluate_aggravation_keys(declared_mods, baseline_fn, aggravated_metrics):
+    """Classify declared aggravation environmental keys into (effective, superseded, already_covered)."""
+    eff_keys = []
+    sup_keys = []
+    cov_keys = []
+    if not isinstance(declared_mods, dict) or not callable(baseline_fn):
+        return eff_keys, sup_keys, cov_keys
+    agg_map = aggravated_metrics if isinstance(aggravated_metrics, dict) else {}
+    for mod_key, target_val in declared_mods.items():
+        rank_key = ENV_TO_RANK_KEY.get(mod_key)
+        base_val = baseline_fn(mod_key)
+        if not rank_key or base_val is None:
+            continue
+        if (
+            mod_key in REQUIREMENT_TO_MODIFIED
+            and _get_phase1_effective_impact(mod_key, baseline_fn, aggravated_metrics, declared_mods) == "N"
+        ):
+            cov_keys.append(mod_key)
+            continue
+        if _is_strictly_more_severe(rank_key, target_val, base_val):
+            winning_agg = agg_map.get(mod_key, target_val)
+            if winning_agg == target_val:
+                eff_keys.append(mod_key)
+            else:
+                sup_keys.append(mod_key)
+        else:
+            cov_keys.append(mod_key)
+    return eff_keys, sup_keys, cov_keys
+
+
+def build_plain_context_effect(
+    *,
+    kind="countermeasure",
+    cm_type=None,
+    posture=None,
+    modified_metrics=None,
+    linked_countermeasures=None,
+    cm_map=None,
+    is_runtime=False,
+    effective_keys=None,
+    superseded_keys=None,
+    already_covered_keys=None,
+    active_cm_ids=None,
+    phase1_state=None,
+    phase2_state=None,
+    baseline_fn=None,
+    aggravated_metrics=None,
+):
+    """
+    Single Source of Truth helper producing the 4 plain-language context descriptor fields:
+    - plain_effect: str
+    - context_direction: str
+    - effect_status: str
+    - affected_base_metrics: list[str]
+    """
+    mods = modified_metrics if isinstance(modified_metrics, dict) else {}
+    linked_cms = [
+        cid
+        for cid in (linked_countermeasures or ())
+        if isinstance(cid, str) and cid
+    ]
+    resolved_cm_map = cm_map if isinstance(cm_map, dict) else {}
+
+    if kind == "countermeasure":
+        if cm_type == "Detective":
+            return {
+                "plain_effect": (
+                    "Controllo di rilevamento → riduce i tempi di scoperta (MTTD), "
+                    "punteggio CVSS invariato"
+                ),
+                "context_direction": "detective",
+                "effect_status": "operational_only",
+                "affected_base_metrics": [],
+            }
+        if not mods:
+            return {
+                "plain_effect": "Mitiga il contesto operativo → punteggio CVSS invariato",
+                "context_direction": "mitigating_operational",
+                "effect_status": "operational_only",
+                "affected_base_metrics": [],
+            }
+        if not is_runtime:
+            ordered_bases, _, _ = _extract_base_metric_dimensions(mods.keys())
+            phrases = format_affected_base_metrics(mods.keys())
+            return {
+                "plain_effect": f"Mitiga il contesto → incide su: {phrases}",
+                "context_direction": "mitigating",
+                "effect_status": "effective",
+                "affected_base_metrics": ordered_bases,
+            }
+
+        eff_k, sup_k, cov_k = effective_keys, superseded_keys, already_covered_keys
+        if eff_k is None and sup_k is None and cov_k is None and isinstance(phase1_state, dict):
+            eff_k, sup_k, cov_k = _evaluate_mitigation_keys(mods, phase1_state, phase2_state)
+        eff_k = list(eff_k or ())
+        sup_k = list(sup_k or ())
+        cov_k = list(cov_k or ())
+
+        if eff_k:
+            ordered_bases, _, _ = _extract_base_metric_dimensions(eff_k)
+            phrases = format_affected_base_metrics(eff_k)
+            return {
+                "plain_effect": f"Mitiga il contesto → incide su: {phrases}",
+                "context_direction": "mitigating",
+                "effect_status": "effective",
+                "affected_base_metrics": ordered_bases,
+            }
+        if sup_k:
+            ordered_bases, _, _ = _extract_base_metric_dimensions(sup_k)
+            phrases = format_affected_base_metrics(sup_k)
+            return {
+                "plain_effect": (
+                    f"Mitigazione già coperta da un controllo attivo più restrittivo su: {phrases}"
+                ),
+                "context_direction": "mitigating",
+                "effect_status": "superseded",
+                "affected_base_metrics": ordered_bases,
+            }
+        used_keys = cov_k or list(mods.keys())
+        ordered_bases, _, _ = _extract_base_metric_dimensions(used_keys)
+        phrases = format_affected_base_metrics(used_keys)
+        return {
+            "plain_effect": f"Controllo attivo → già riflesso nella profilazione base su: {phrases}",
+            "context_direction": "no_op",
+            "effect_status": "already_covered",
+            "affected_base_metrics": ordered_bases,
+        }
+
+    # kind == "triage_option"
+    if posture == "Neutro":
+        return {
+            "plain_effect": "Contesto neutro → conferma il profilo base senza variazioni",
+            "context_direction": "neutral",
+            "effect_status": "neutral",
+            "affected_base_metrics": [],
+        }
+
+    if posture == "Aggravante":
+        if not mods:
+            return {
+                "plain_effect": (
+                    "Aggrava il contesto operativo → ritarda il rilevamento (MTTD), "
+                    "punteggio CVSS invariato"
+                ),
+                "context_direction": "aggravating_operational",
+                "effect_status": "operational_only",
+                "affected_base_metrics": [],
+            }
+        if not is_runtime:
+            ordered_bases, _, _ = _extract_base_metric_dimensions(mods.keys())
+            phrases = format_affected_base_metrics(mods.keys())
+            return {
+                "plain_effect": f"Aggrava il contesto → incide su: {phrases}",
+                "context_direction": "aggravating",
+                "effect_status": "effective",
+                "affected_base_metrics": ordered_bases,
+            }
+
+        eff_k, sup_k, cov_k = effective_keys, superseded_keys, already_covered_keys
+        if eff_k is None and sup_k is None and cov_k is None and callable(baseline_fn):
+            eff_k, sup_k, cov_k = _evaluate_aggravation_keys(mods, baseline_fn, aggravated_metrics)
+        eff_k = list(eff_k or ())
+        sup_k = list(sup_k or ())
+        cov_k = list(cov_k or ())
+
+        if eff_k:
+            ordered_bases, _, _ = _extract_base_metric_dimensions(eff_k)
+            phrases = format_affected_base_metrics(eff_k)
+            return {
+                "plain_effect": f"Aggrava il contesto → incide su: {phrases}",
+                "context_direction": "aggravating",
+                "effect_status": "effective",
+                "affected_base_metrics": ordered_bases,
+            }
+        if sup_k:
+            ordered_bases, _, _ = _extract_base_metric_dimensions(sup_k)
+            phrases = format_affected_base_metrics(sup_k)
+            return {
+                "plain_effect": f"Aggravante già coperto da un fattore più severo su: {phrases}",
+                "context_direction": "aggravating",
+                "effect_status": "superseded",
+                "affected_base_metrics": ordered_bases,
+            }
+        used_keys = cov_k or list(mods.keys())
+        ordered_bases, _, _ = _extract_base_metric_dimensions(used_keys)
+        phrases = format_affected_base_metrics(used_keys)
+        return {
+            "plain_effect": f"Già riflesso nella profilazione base su: {phrases}",
+            "context_direction": "no_op",
+            "effect_status": "already_covered",
+            "affected_base_metrics": ordered_bases,
+        }
+
+    # posture == "Mitigante"
+    if linked_cms:
+        if not is_runtime:
+            preventive_keys = []
+            has_detective = False
+            for cid in linked_cms:
+                cm_obj = resolved_cm_map.get(cid)
+                if not isinstance(cm_obj, dict):
+                    continue
+                if cm_obj.get("type") == "Detective":
+                    has_detective = True
+                else:
+                    cm_mods = (cm_obj.get("cvss_impact") or {}).get("modified_metrics")
+                    if isinstance(cm_mods, dict):
+                        preventive_keys.extend(cm_mods.keys())
+            if preventive_keys:
+                ordered_bases, _, _ = _extract_base_metric_dimensions(preventive_keys)
+                phrases = format_affected_base_metrics(preventive_keys)
+                return {
+                    "plain_effect": f"Mitiga il contesto → incide su: {phrases}",
+                    "context_direction": "mitigating",
+                    "effect_status": "effective",
+                    "affected_base_metrics": ordered_bases,
+                }
+            if has_detective:
+                return {
+                    "plain_effect": (
+                        "Controllo di rilevamento → riduce i tempi di scoperta (MTTD), "
+                        "punteggio CVSS invariato"
+                    ),
+                    "context_direction": "detective",
+                    "effect_status": "operational_only",
+                    "affected_base_metrics": [],
+                }
+            return {
+                "plain_effect": "Mitiga il contesto operativo → punteggio CVSS invariato",
+                "context_direction": "mitigating_operational",
+                "effect_status": "operational_only",
+                "affected_base_metrics": [],
+            }
+
+        active_set = set(active_cm_ids or ())
+        active_linked_ids = [cid for cid in linked_cms if cid in active_set]
+        if not active_linked_ids:
+            return {
+                "plain_effect": (
+                    "Controllo collegato non attivo in 3. Contromisure Pertinenti → "
+                    "nessuna variazione applicata"
+                ),
+                "context_direction": "no_op",
+                "effect_status": "linked_inactive",
+                "affected_base_metrics": [],
+            }
+
+        active_preventive_cms = []
+        has_active_detective = False
+        for cid in active_linked_ids:
+            cm_obj = resolved_cm_map.get(cid)
+            if not isinstance(cm_obj, dict):
+                continue
+            if cm_obj.get("type") == "Detective":
+                has_active_detective = True
+            else:
+                active_preventive_cms.append(cm_obj)
+
+        if active_preventive_cms:
+            all_eff = []
+            all_sup = []
+            all_cov = []
+            all_declared = []
+            for cm_obj in active_preventive_cms:
+                cm_mods = (cm_obj.get("cvss_impact") or {}).get("modified_metrics")
+                if not isinstance(cm_mods, dict):
+                    continue
+                all_declared.extend(cm_mods.keys())
+                c_eff, c_sup, c_cov = _evaluate_mitigation_keys(cm_mods, phase1_state, phase2_state)
+                all_eff.extend(c_eff)
+                all_sup.extend(c_sup)
+                all_cov.extend(c_cov)
+
+            if all_eff:
+                ordered_bases, _, _ = _extract_base_metric_dimensions(all_eff)
+                phrases = format_affected_base_metrics(all_eff)
+                return {
+                    "plain_effect": (
+                        f"Mitiga il contesto (controllo collegato attivo) → incide su: {phrases}"
+                    ),
+                    "context_direction": "mitigating",
+                    "effect_status": "effective",
+                    "affected_base_metrics": ordered_bases,
+                }
+            if all_sup:
+                ordered_bases, _, _ = _extract_base_metric_dimensions(all_sup)
+                phrases = format_affected_base_metrics(all_sup)
+                return {
+                    "plain_effect": (
+                        f"Mitigazione già coperta da un controllo attivo più restrittivo su: {phrases}"
+                    ),
+                    "context_direction": "mitigating",
+                    "effect_status": "superseded",
+                    "affected_base_metrics": ordered_bases,
+                }
+            used_keys = all_cov or all_declared
+            ordered_bases, _, _ = _extract_base_metric_dimensions(used_keys)
+            phrases = format_affected_base_metrics(used_keys)
+            return {
+                "plain_effect": (
+                    f"Controllo collegato attivo → già riflesso nella profilazione base su: {phrases}"
+                ),
+                "context_direction": "no_op",
+                "effect_status": "already_covered",
+                "affected_base_metrics": ordered_bases,
+            }
+
+        if has_active_detective:
+            return {
+                "plain_effect": (
+                    "Controllo di rilevamento attivo → riduce i tempi di scoperta (MTTD), "
+                    "punteggio CVSS invariato"
+                ),
+                "context_direction": "detective",
+                "effect_status": "operational_only",
+                "affected_base_metrics": [],
+            }
+
+        return {
+            "plain_effect": "Mitiga il contesto operativo → punteggio CVSS invariato",
+            "context_direction": "mitigating_operational",
+            "effect_status": "operational_only",
+            "affected_base_metrics": [],
+        }
+
+    if not mods:
+        return {
+            "plain_effect": "Mitiga il contesto operativo → punteggio CVSS invariato",
+            "context_direction": "mitigating_operational",
+            "effect_status": "operational_only",
+            "affected_base_metrics": [],
+        }
+
+    if not is_runtime:
+        ordered_bases, _, _ = _extract_base_metric_dimensions(mods.keys())
+        phrases = format_affected_base_metrics(mods.keys())
+        return {
+            "plain_effect": f"Mitiga il contesto → incide su: {phrases}",
+            "context_direction": "mitigating",
+            "effect_status": "effective",
+            "affected_base_metrics": ordered_bases,
+        }
+
+    eff_k, sup_k, cov_k = effective_keys, superseded_keys, already_covered_keys
+    if eff_k is None and sup_k is None and cov_k is None and isinstance(phase1_state, dict):
+        eff_k, sup_k, cov_k = _evaluate_mitigation_keys(mods, phase1_state, phase2_state)
+    eff_k = list(eff_k or ())
+    sup_k = list(sup_k or ())
+    cov_k = list(cov_k or ())
+
+    if eff_k:
+        ordered_bases, _, _ = _extract_base_metric_dimensions(eff_k)
+        phrases = format_affected_base_metrics(eff_k)
+        return {
+            "plain_effect": f"Mitiga il contesto → incide su: {phrases}",
+            "context_direction": "mitigating",
+            "effect_status": "effective",
+            "affected_base_metrics": ordered_bases,
+        }
+    if sup_k:
+        ordered_bases, _, _ = _extract_base_metric_dimensions(sup_k)
+        phrases = format_affected_base_metrics(sup_k)
+        return {
+            "plain_effect": (
+                f"Mitigazione già coperta da un controllo attivo più restrittivo su: {phrases}"
+            ),
+            "context_direction": "mitigating",
+            "effect_status": "superseded",
+            "affected_base_metrics": ordered_bases,
+        }
+    used_keys = cov_k or list(mods.keys())
+    ordered_bases, _, _ = _extract_base_metric_dimensions(used_keys)
+    phrases = format_affected_base_metrics(used_keys)
+    return {
+        "plain_effect": f"Già riflesso nella profilazione base su: {phrases}",
+        "context_direction": "no_op",
+        "effect_status": "already_covered",
+        "affected_base_metrics": ordered_bases,
+    }
+
+
+def enrich_countermeasures_for_api(cms, cm_map=None):
+    """Return a deep-copied countermeasures list enriched with plain-language context descriptors."""
+    if not isinstance(cms, list):
+        return []
+    cloned = copy.deepcopy(cms)
+    effective_cm_map = (
+        cm_map
+        if isinstance(cm_map, dict)
+        else {c["id"]: c for c in cloned if isinstance(c, dict) and c.get("id")}
+    )
+    for cm in cloned:
+        if not isinstance(cm, dict):
+            continue
+        mods = (cm.get("cvss_impact") or {}).get("modified_metrics")
+        plain_ctx = build_plain_context_effect(
+            kind="countermeasure",
+            cm_type=cm.get("type", "Preventive"),
+            modified_metrics=mods if isinstance(mods, dict) else {},
+            cm_map=effective_cm_map,
+            is_runtime=False,
+        )
+        cm.update(plain_ctx)
+    return cloned
+
+
+def enrich_triage_questions_for_api(tech_questions, cm_map=None):
+    """Return a deep-copied technical triage questions payload enriched with plain-language option descriptors."""
+    if not isinstance(tech_questions, dict):
+        return {}
+    cloned = copy.deepcopy(tech_questions)
+    effective_cm_map = cm_map if isinstance(cm_map, dict) else load_countermeasures_map()
+    families = cloned.get("families")
+    if not isinstance(families, dict):
+        return cloned
+    for fam in families.values():
+        if not isinstance(fam, dict):
+            continue
+        questions = fam.get("questions")
+        if not isinstance(questions, list):
+            continue
+        for q in questions:
+            if not isinstance(q, dict):
+                continue
+            options = q.get("options")
+            if not isinstance(options, list):
+                continue
+            for opt in options:
+                if not isinstance(opt, dict):
+                    continue
+                tci = opt.get("triage_cvss_impact") or {}
+                mods = (
+                    tci.get("modified_metrics")
+                    if isinstance(tci.get("modified_metrics"), dict)
+                    else {}
+                )
+                linked = [
+                    cid
+                    for cid in (opt.get("linked_countermeasures") or [])
+                    if isinstance(cid, str) and cid
+                ]
+                plain_ctx = build_plain_context_effect(
+                    kind="triage_option",
+                    posture=opt.get("posture", "Neutro"),
+                    modified_metrics=mods,
+                    linked_countermeasures=linked,
+                    cm_map=effective_cm_map,
+                    is_runtime=False,
+                )
+                opt.update(plain_ctx)
+    return cloned
+
+
 def _resolve_triage_answers(technical_answers, tq_map):
     """
     Server-side anti-tampering resolution of technical_answers.
@@ -866,6 +1468,10 @@ def _build_applied_mitigations(resolved_cms, phase1_state, phase2_state):
         declared_mods = cvss_impact.get("modified_metrics") or {}
         justification = cvss_impact.get("justification") or cm.get("description", "")
 
+        eff_keys = []
+        sup_keys = []
+        cov_keys = []
+
         if cm_type == "Detective" or not isinstance(declared_mods, dict) or not declared_mods:
             effect = "Controllo Detective (0.0 variazione CVSS)"
         else:
@@ -881,17 +1487,32 @@ def _build_applied_mitigations(resolved_cms, phase1_state, phase2_state):
                 if ref_val is None:
                     continue
 
+                if (
+                    mod_key in REQUIREMENT_TO_MODIFIED
+                    and _get_phase2_effective_impact(
+                        mod_key, phase1_state, phase2_state, declared_mods
+                    )
+                    == "N"
+                ):
+                    impact_base = REQUIREMENT_TO_BASE[mod_key]
+                    no_op_changes.append(f"{mod_key} invariato ({impact_base}=N)")
+                    cov_keys.append(mod_key)
+                    continue
+
                 if _is_strictly_stronger(rank_key, target_val, ref_val):
                     winning_val = phase2_state.get(mod_key, target_val)
                     if winning_val == target_val:
                         effective_changes.append(f"{mod_key}: {ref_val} → {target_val}")
+                        eff_keys.append(mod_key)
                     else:
                         superseded_changes.append(
                             f"{mod_key}: {target_val} (coperto da mitigazione più forte {winning_val})"
                         )
+                        sup_keys.append(mod_key)
                 else:
                     label_key = MODIFIED_TO_BASE.get(mod_key, mod_key)
                     no_op_changes.append(f"{mod_key} invariato ({label_key}={ref_val})")
+                    cov_keys.append(mod_key)
 
             if effective_changes:
                 effect = ", ".join(effective_changes)
@@ -900,12 +1521,25 @@ def _build_applied_mitigations(resolved_cms, phase1_state, phase2_state):
             else:
                 effect = "Controllo attivo (nessuna ulteriore riduzione CVSS su questo vettore)"
 
+        plain_ctx = build_plain_context_effect(
+            kind="countermeasure",
+            cm_type=cm_type,
+            modified_metrics=declared_mods if isinstance(declared_mods, dict) else {},
+            is_runtime=True,
+            effective_keys=eff_keys,
+            superseded_keys=sup_keys,
+            already_covered_keys=cov_keys,
+            phase1_state=phase1_state,
+            phase2_state=phase2_state,
+        )
+
         applied_mitigations.append({
             "countermeasure": cm_id,
             "name": cm.get("name", cm_id),
             "type": cm_type,
             "effect": effect,
             "justification": justification,
+            **plain_ctx,
         })
     return applied_mitigations
 
@@ -917,8 +1551,10 @@ def _build_applied_triage_factors(
     phase1_state,
     phase2_state,
     active_cm_ids,
+    cm_map=None,
 ):
-    """Produce deterministic effect & justification descriptors for all resolved Tab 2 answers."""
+    """Produce deterministic effect & justification descriptors for all resolved triage answers."""
+    effective_cm_map = cm_map if isinstance(cm_map, dict) else load_countermeasures_map()
     applied_factors = []
     for q_meta, opt_meta in resolved_triage:
         posture = opt_meta.get("posture", "Neutro")
@@ -930,6 +1566,10 @@ def _build_applied_triage_factors(
         tci = opt_meta.get("triage_cvss_impact") or {}
         declared_mods = tci.get("modified_metrics") if isinstance(tci.get("modified_metrics"), dict) else {}
         justification = tci.get("justification") or opt_meta.get("details", "")
+
+        eff_keys = []
+        sup_keys = []
+        cov_keys = []
 
         if posture == "Neutro":
             effect = "Postura neutra (0.0 variazione CVSS)"
@@ -945,17 +1585,31 @@ def _build_applied_triage_factors(
                     base_val = baseline_fn(mod_key)
                     if not rank_key or base_val is None:
                         continue
+                    if (
+                        mod_key in REQUIREMENT_TO_MODIFIED
+                        and _get_phase1_effective_impact(
+                            mod_key, baseline_fn, aggravated_metrics, declared_mods
+                        )
+                        == "N"
+                    ):
+                        impact_base = REQUIREMENT_TO_BASE[mod_key]
+                        already_reflected.append(f"{impact_base}=N")
+                        cov_keys.append(mod_key)
+                        continue
                     if _is_strictly_more_severe(rank_key, target_val, base_val):
                         winning_agg = aggravated_metrics.get(mod_key, target_val)
                         if winning_agg == target_val:
                             effective_changes.append(f"{mod_key}: {base_val} → {target_val}")
+                            eff_keys.append(mod_key)
                         else:
                             superseded_changes.append(
                                 f"{mod_key}: {target_val} (coperto da aggravante più severo {winning_agg})"
                             )
+                            sup_keys.append(mod_key)
                     else:
                         label_key = MODIFIED_TO_BASE.get(mod_key, mod_key)
                         already_reflected.append(f"{label_key}={base_val}")
+                        cov_keys.append(mod_key)
 
                 if effective_changes:
                     effect = ", ".join(effective_changes)
@@ -993,17 +1647,31 @@ def _build_applied_triage_factors(
                     ref_val = phase1_state.get(mod_key)
                     if not rank_key or ref_val is None:
                         continue
+                    if (
+                        mod_key in REQUIREMENT_TO_MODIFIED
+                        and _get_phase2_effective_impact(
+                            mod_key, phase1_state, phase2_state, declared_mods
+                        )
+                        == "N"
+                    ):
+                        impact_base = REQUIREMENT_TO_BASE[mod_key]
+                        no_op_changes.append(f"{impact_base}=N")
+                        cov_keys.append(mod_key)
+                        continue
                     if _is_strictly_stronger(rank_key, target_val, ref_val):
                         winning_val = phase2_state.get(mod_key, target_val)
                         if winning_val == target_val:
                             effective_changes.append(f"{mod_key}: {ref_val} → {target_val}")
+                            eff_keys.append(mod_key)
                         else:
                             superseded_changes.append(
                                 f"{mod_key}: {target_val} (coperto da mitigazione più forte {winning_val})"
                             )
+                            sup_keys.append(mod_key)
                     else:
                         label_key = MODIFIED_TO_BASE.get(mod_key, mod_key)
                         no_op_changes.append(f"{label_key}={ref_val}")
+                        cov_keys.append(mod_key)
 
                 if effective_changes:
                     effect = ", ".join(effective_changes)
@@ -1014,6 +1682,23 @@ def _build_applied_triage_factors(
                 else:
                     effect = "Nessuna ulteriore riduzione CVSS su questo vettore"
 
+        plain_ctx = build_plain_context_effect(
+            kind="triage_option",
+            posture=posture,
+            modified_metrics=declared_mods,
+            linked_countermeasures=linked_cms,
+            cm_map=effective_cm_map,
+            is_runtime=True,
+            effective_keys=eff_keys,
+            superseded_keys=sup_keys,
+            already_covered_keys=cov_keys,
+            active_cm_ids=active_cm_ids,
+            phase1_state=phase1_state,
+            phase2_state=phase2_state,
+            baseline_fn=baseline_fn,
+            aggravated_metrics=aggravated_metrics,
+        )
+
         applied_factors.append({
             "question_id": q_meta["id"],
             "question_title": q_meta["title"],
@@ -1022,6 +1707,7 @@ def _build_applied_triage_factors(
             "effect": effect,
             "justification": justification,
             "linked_countermeasures": linked_cms,
+            **plain_ctx,
         })
     return applied_factors
 
@@ -1125,6 +1811,11 @@ def calculate_real_risk(
             if _is_strictly_more_severe(rank_key, target_val, curr_val):
                 aggravated_metrics[mod_key] = target_val
 
+    for req_key in REQUIREMENT_TO_MODIFIED:
+        if req_key in aggravated_metrics:
+            if _get_phase1_effective_impact(req_key, _baseline_val, aggravated_metrics) == "N":
+                del aggravated_metrics[req_key]
+
     aggravated_parts = list(clean_parts)
     for env_key in CANONICAL_ENV_METRIC_ORDER:
         if env_key in aggravated_metrics:
@@ -1189,6 +1880,11 @@ def calculate_real_risk(
             if _is_strictly_stronger(rank_key, target_val, curr_val):
                 phase2_state[mod_key] = target_val
 
+    for req_key in REQUIREMENT_TO_MODIFIED:
+        if phase2_state.get(req_key) != phase1_state.get(req_key):
+            if _get_phase2_effective_impact(req_key, phase1_state, phase2_state) == "N":
+                phase2_state[req_key] = phase1_state.get(req_key)
+
     final_modified_metrics = {
         env_key: phase2_state[env_key]
         for env_key in CANONICAL_ENV_METRIC_ORDER
@@ -1227,6 +1923,7 @@ def calculate_real_risk(
         phase1_state,
         phase2_state,
         active_resolved_cm_ids,
+        cm_map=cm_map,
     )
 
     if aggravated_score == 0.0:
