@@ -3628,7 +3628,7 @@ class CoherenceRulesTestCase(SimpleTestCase):
         self.assertTrue(any(p.get("requires_free_text") for p in presets))
 
         rules = cfg.get("rules", [])
-        self.assertEqual(len(rules), 40)
+        self.assertEqual(len(rules), 46)
         seen_ids = set()
         valid_base_metrics = set(REQUIRED_BASE_METRICS)
         valid_scopes = {"tab1_tab2", "tab1_tab3", "tab2_tab3", "finding_contradiction"}
@@ -4397,13 +4397,32 @@ class AuthoritativePertinenceTests(SimpleTestCase):
         self.assertIn("COH-F07", out_w)
         self.assertFalse(out_w["COH-F07"]["reduces_risk_warning"])
 
-        # 7. Missing Hardening, Weak TLS, Unencrypted Logs, JWT Missing Signature, Insecure AWS IMDS -> COH-F08..F12
+        # 7. Extended semantic finding contradictions (COH-F02C/D, F03C, F04A/B MFA Brute, F05B, F06..F14)
         checks = [
+            ("Multi-Factor Authentication Brute-Forcing", [], {"auth_mfa_enforced": {"label": "Nessun MFA (Solo Password Singola)"}}, "COH-F02C"),
+            ("Missing MFA for Privileged Cloud Accounts", [], {"auth_mfa_enforced": {"label": "MFA Facoltativo / Solo su Amministratori"}}, "COH-F02D"),
+            ("No Auditing or Logging Logic", [], {"gen_logging_alerting": {"label": "Log Standard su File Locale senza Allerta"}}, "COH-F03C"),
+            ("Multi-Factor Authentication Brute-Forcing", ["CTRL-RATE-LIMIT"], {"auth_lockout_rate_limit": {"label": "Lockout & Rate Limiting Rigidi"}}, "COH-F04A"),
+            ("WAF Bypass via Direct IP Access", [], {"gen_reachability": {"label": "Dietro Reverse Proxy / Gateway con Normalizzazione"}}, "COH-F05B"),
+            ("Missing/Misconfigured Security-Related HTTP Headers", ["CTRL-CSP"], {}, "COH-F06"),
+            ("NACL Misconfiguration", ["CTRL-NET-SEG"], {}, "COH-F07"),
+            ("Firewall Design Flaw", ["CTRL-NET-SEG"], {}, "COH-F07"),
             ("Missing Hardening Control", ["CTRL-HARDENING"], {}, "COH-F08"),
+            ("Linux ASLR Configuration", ["CTRL-HARDENING"], {}, "COH-F08"),
             ("Weak TLS Configuration (Weak SSL/TLS Protocol, Cipher Suites, Parameters, etc.)", ["CTRL-ENC-TRANSIT"], {}, "COH-F09"),
+            ("Lack of Perfect Forward Secrecy (PFS)", ["CTRL-ENC-TRANSIT"], {}, "COH-F09"),
+            ("Lack of Mutual Authentication", ["CTRL-ENC-TRANSIT"], {}, "COH-F09"),
             ("Unencrypted Logs", ["CTRL-ENC-REST"], {}, "COH-F10"),
+            ("Insecure Secrets Storage", ["CTRL-ENC-REST"], {}, "COH-F10"),
             ("JWT Missing Signature Verification", ["CTRL-DIG-SIGN"], {}, "COH-F11"),
+            ("JWT 'None' Algorithm", ["CTRL-DIG-SIGN"], {}, "COH-F11"),
+            ("JWT Expiry Excessive / Unverified", ["CTRL-DIG-SIGN"], {}, "COH-F11"),
+            ("Third Party Script Included Without Subresource Integrity (SRI) Hash", ["CTRL-DIG-SIGN"], {}, "COH-F11"),
             ("Insecure AWS IMDS Configuration", [], {"ssrf_imds_access": {"label": "IMDSv2 Obbligatorio (Token Required) o IMDS Disabilitato"}}, "COH-F12"),
+            ("Email Address Not Validated Upon Registration", [], {"gen_account_provisioning": {"label": "Account Assegnati e Controllati dall'Azienda"}}, "COH-F13"),
+            ("Root Login Enabled", ["CTRL-PAM"], {}, "COH-F14"),
+            ("Default Credential in Use", ["CTRL-PAM"], {}, "COH-F14"),
+            ("Hardcoded Secrets", ["CTRL-PAM"], {}, "COH-F14"),
         ]
         for title, cms, ans, expected_id in checks:
             rec = self._vuln(title)
