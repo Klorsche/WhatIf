@@ -4,7 +4,7 @@
 
 ---
 
-## `IDEA-20` — Pertinenza Autorevole Tab 2 & Tab 3: "Vere Incoerenze" vs "Fuori Contesto" *(In Verifica sul Campo)*
+## `IDEA-20` — Pertinenza Autorevole Tab 2 & Tab 3: "Vere Incoerenze" vs "Fuori Contesto" *(Validata)*
 
 ### Cosa è stato migliorato (in parole semplici)
 - **Separazione netta tra controlli/risposte pertinenti e fuori contesto (calcolata dal Backend)**: per ogni vulnerabilità selezionata, il motore valuta automaticamente quali domande di **`2. Domande Triage Ingegneria`** e quali contromisure di **`3. Contromisure Pertinenti`** incidono davvero sul vettore tecnico della issue e quali invece sono **fuori contesto**.
