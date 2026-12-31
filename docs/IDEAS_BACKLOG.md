@@ -30,16 +30,16 @@
 
 | ID | Titolo | Priorità | Corsia | Dipende da | Stato | File probabili |
 |---|---|---|---|---|---|---|
+| `IDEA-23` | **Ricalibrazione `UI:R` nella Matrice Priority Req. 20 (Ordinaria `"Active"` vs `"Social Engineering"`)** | `P1` | `L` | `IDEA-13` ✅, `IDEA-16` ✅ | `Pronta` | `backend/api/engine.py`, `backend/data/priority_sla_matrix.json`, `backend/data/cvss_submetrics.json`, `backend/data/coherence_rules.json`, `backend/api/views.py`, `frontend/src/composables/useTriageState.js`, `backend/api/tests.py` |
+| `IDEA-22` | **Separazione Contesti di Triage Cloud-Based vs On-Premise** (Domande & Opzioni Tab 2) | `P2` | `M` | `IDEA-20` ✅, `IDEA-09` ✅ | `Inbox` | `backend/data/technical_triage_questions.json`, `engine.py`, `views.py`, `TriageHeader.vue`, `Tab2TriageQuestions.vue`, `useTriageState.js`, `tests.py` |
 | `IDEA-14` | **Selettore Scenario Operativo** (Esterno/Destrutturato vs Pentest Strutturato) | `P1` | `M` | `IDEA-13` ✅ | `Analisi` | `backend/data/triage_scenarios.json`, `engine.py`, `TriageHeader.vue`, `Tab2TriageQuestions.vue`, `useTriageState.js` |
-| `IDEA-01` | **Nuovi Output di Rischio**: Impatto Tecnico, Indice di Probabilità e Priority Raffinata | `P1` | `L` | `IDEA-13` ✅ | `Analisi` | `engine.py`, `views.py`, `TriageHeader.vue`, `Tab4SummaryReport.vue`, `useTriageState.js` |
+| `IDEA-01` | **Nuovi Output di Rischio**: Impatto Tecnico, Indice di Probabilità e Priority Raffinata | `P1` | `L` | `IDEA-13` ✅, `IDEA-23` | `Analisi` | `engine.py`, `views.py`, `TriageHeader.vue`, `Tab4SummaryReport.vue`, `useTriageState.js` |
 | `IDEA-02` | **Schede di Contesto Asset**: System Mapping & Data Mapping | `P1` | `L` | `IDEA-01` | `Inbox` | `context_questions.json`, `engine.py`, `App.vue`, `useTriageState.js` |
+| `IDEA-17` | **Revisione Tassonomia CVSS verso Rischio Tecnico** | `P2` | `M` | `IDEA-16` ✅, `IDEA-02` | `Inbox` | `cvss_submetrics.json`, `Tab1CvssProfile.vue`, `triageFormatters.js` |
 | `IDEA-03` | **Import Multi-Issue da ServiceNow (Excel/CSV)** & Persistenza su DB | `P1` | `L` | `IDEA-02` | `Inbox` | `backend/api/models.py`, `views.py`, `TriageHeader.vue`, `useTriageState.js`, `useTriageApi.js` |
-| `IDEA-17` | **Revisione Tassonomia CVSS verso Rischio Tecnico** | `P2` | `M` | `IDEA-16` ✅ | `Inbox` | `cvss_submetrics.json`, `Tab1CvssProfile.vue`, `triageFormatters.js` |
 | `IDEA-04` | **Modalità Pentest — Condivisione Risultati Live per Ruolo** | `P2` | `M` | `IDEA-01`, `IDEA-14` | `Inbox` | `technical_triage_questions.json`, `Tab2TriageQuestions.vue`, `useReportGenerator.js` |
 | `IDEA-05` | **Modalità Pentest — Parser Minuta di Kick-off** | `P2` | `L` | `IDEA-02`, `IDEA-14` | `Inbox` | `engine.py`, `views.py`, `useTriageState.js`, `useTriageApi.js` |
 | `IDEA-06` | **Attack Chain Analyzer** (correlazione multi-issue — Fattore V Req. 20) | `P3` | `L` | `IDEA-03`, `IDEA-13` ✅ | `Inbox` | `backend/data/attack_chains.json`, `engine.py`, `Tab4SummaryReport.vue`, `useReportGenerator.js` |
-| `IDEA-22` | **Separazione Contesti di Triage Cloud-Based vs On-Premise** (Domande & Opzioni Tab 2) | `P2` | `M` | `IDEA-20` ✅ | `Inbox` | `backend/data/technical_triage_questions.json`, `engine.py`, `views.py`, `TriageHeader.vue`, `Tab2TriageQuestions.vue`, `useTriageState.js`, `tests.py` |
-| `IDEA-23` | **Ricalibrazione `UI:R` nella Matrice Priority Req. 20 (Passiva vs Attiva)** | `P1` | `L` | `IDEA-13` ✅, `IDEA-16` ✅ | `Inbox` | `backend/api/engine.py`, `backend/data/priority_sla_matrix.json`, `backend/data/cvss_submetrics.json`, `backend/api/views.py`, `frontend/src/composables/useTriageState.js`, `backend/api/tests.py` |
 
 ### Blocco B — Miglioramenti Rapidi & Debito Tecnico (Attivi)
 
@@ -179,10 +179,11 @@
   - **Interazione Passiva / Ordinaria** (es. aprire una pagina di lavoro, un ticket o una dashboard che contiene uno *Stored XSS*, senza necessità di phishing): non blocca la vulnerabilità a `P4 - High`, consentendo di mantenere `P1 - Emergency` / `P2 - Urgent` (o `P3 - Critical` secondo la policy concordata) quando l'impatto è critico e l'asset è esposto pubblicamente senza autenticazione.
   - **Interazione Attiva / Ingegneria Sociale** (es. cliccare un link malevolo per *Reflected XSS* o subire un *CSRF*): mantiene l'attenuazione verso `P3 - Critical` (30 gg) o `P4 - High` (90 gg) in base al livello di complessità dell'ingegneria sociale.
   - **Trasparenza nel motore e nel Verbale**: il payload API e `priority_sla_matrix.json` ricevono in modo data-driven la classificazione della submetrica `UI:R` scelta in Tab 1 (con comportamento deterministico e sicuro in assenza di submetrica esplicita) e motivano la scelta nel `rationale` della Priority.
-- **Domande aperte prima dello sviluppo**:
-  - Per le submetriche di **UI:R Passiva** (es. *Stored XSS* / visita ordinaria di una pagina), preferisci che su asset corporate pubblico senza auth resti **`P1 - Emergency` (7 gg)** oppure scenda di 1 gradino a **`P2 - Urgent` (15 gg)** / **`P3 - Critical` (30 gg)**?
-  - Per le submetriche di **UI:R Attiva** (phishing / clic esplicito), preferisci mantenerle a **`P4 - High` (90 gg)** oppure portarle a **`P3 - Critical` (30 gg)**?
-  - Quale deve essere il fallback conservativo quando `UI:R` arriva da catalogo senza una submetrica Fastweb esplicitamente selezionata dall'analista?
+- **Decisioni confermate dal Product Owner (31/12/2026 — validazione congiunta `01-cyber-functional-analyst` + `08-security-architect`)**:
+  1. **Mappatura Tassonomia ServiceNow Fastweb (`cvss_submetrics.json`)**: mantenimento delle 2 sole label ufficiali ServiceNow di `UI:R` (`"Active"` = interazione ordinaria nell'applicazione senza inganno esterno, es. *Stored XSS*; `"Social Engineering"` = phishing 1-click, link malevolo, sito trappola cross-origin o download/esecuzione file ingannevole, riassegnandovi `UI_R_FILE_DOWNLOAD_EXEC`), con attributo dichiarativo `priority_ui_mode` (zero ID `FW_*` hardcoded in Python/Vue).
+  2. **`UI:R` Navigazione Ordinaria (`"Active"`)**: scende di 1 gradino rispetto allo 0-click (`UI:N`) sul ramo pubblico `PR:N` → **`P2 - Urgent` (15 gg)** su asset **Corporate** e **`P3 - Critical` (30 gg)** su **Prodotto/Servizio Clienti** (salvo floor ACN L. 90/2024 → `P2` 15 gg); non entra in `not_immediately_exploitable`, portando a **`P3 - Critical` (30 gg)** i casi *Stored XSS post-auth (`PR:L` critici)*, Intranet `wide_internal` e Corporate mitigati con `CTRL-CSP` / `CTRL-WAF` (`P2 → P3`).
+  3. **`UI:R` Phishing / Lure esterno (`"Social Engineering"`)**: mantenuta in `not_immediately_exploitable` → **`P4 - High` (90 gg)** (salvo floor ACN `P2` 15 gg o Override 2LoD).
+  4. **Default Catalogo, Fallback API & Paracadute Coerenza**: `is_default_for_cvss_value: true` spostato su `FW_UI_R_SOCIAL_ENGINEERING` (e fallback API `P4 - High` quando la submetrica `UI` è omessa, preservando retrocompatibilità su `TC-PRI-*` e `TC-ARCH-21`), affiancato da regola di coerenza non bloccante (`COH-R22` in `coherence_rules.json`) sui finding *Stored / Persistent* quando `UI:R` resta sul default `"Social Engineering"`.
 - **Criterio di verifica sul campo**: Confrontare uno *Stored XSS* su portale corporate esposto (`UI:R` passiva) con un *Reflected XSS* / *Clickjacking* (`UI:R` attiva) e verificare che le Priority/SLA risultanti siano coerenti con la percezione 2LoD, con **Gate indipendente `08-security-architect`** verde su tutti i casi borderline (incluso *DOM XSS* e floor ACN L. 90/2024).
 
 ---
@@ -190,14 +191,17 @@
 ## Proposta di Sequenza Ordinata (Roadmap in 5 Onde con Verifica sul Campo)
 
 1. **Onda 0 — Completata ✅** (`IDEA-09`, `IDEA-11`, `IDEA-21` validate e archiviate).
-2. **Onda 1 — Cuore Operativo & Spiegabilità del Rischio (`P1`, dipendenze già validate)**:
-   - `IDEA-14` (Corsia `M` — Selettore Scenario Operativo *Fonte Esterna/Destrutturata* vs *Pentest Strutturato*, con aggancio automatico al Fattore IV Req. 20);
-   - `IDEA-01` (Corsia `L` — Impatto Tecnico, Indice di Probabilità e Priority Raffinata Req. 20, con Gate `08 Security Architect`) → verifica sul campo su casi reali (1 Bug Bounty/Responsible Disclosure e 1 Pentest).
-3. **Onda 2 — Contesto Asset & Disaccoppiamento Tecnico/Business (`P1` / `P2`)**:
-   - `IDEA-02` (Corsia `L` — System Mapping + Data Mapping, inclusa distinzione *Cloud Pubblico vs VPC interna* e *Sistema Master vs Contenitore/Replica*) → verifica sul campo confrontando 2 sistemi diversi;
+2. **Onda 1A — Taratura Chirurgica Priority Req. 20 (`P1`, ROI immediato sul campo)**:
+   - `IDEA-23` (Corsia `L` snella — Ricalibrazione `UI:R` Passiva vs Attiva nella matrice Priority Req. 20 con Gate `08 Security Architect`), propedeutica a `IDEA-01` per ereditare subito la semantica `UI:R` corretta.
+3. **Onda 1B — Contestualizzazione Rapida al Tavolo Live (`P1` / `P2` promossa)**:
+   - `IDEA-22` (Corsia `M` — Separazione contesti *Cloud-Based* vs *On-Premise* per domande e opzioni di Tab 2, predisponendo il campo `deployment_context` per `IDEA-02`);
+   - `IDEA-14` (Corsia `M` — Selettore Scenario Operativo *Fonte Esterna/Destrutturata* vs *Pentest Strutturato*, con aggancio automatico al Fattore IV Req. 20).
+4. **Onda 2 — Spiegabilità del Rischio & Contesto Asset Strutturato (`P1` / `P2`)**:
+   - `IDEA-01` (Corsia `L` — Impatto Tecnico, Indice di Probabilità e Priority Raffinata Req. 20, con Gate `08 Security Architect`);
+   - `IDEA-02` (Corsia `L` — System Mapping + Data Mapping, inclusa distinzione *Cloud Pubblico vs VPC interna* e *Sistema Master vs Contenitore/Replica*, auto-alimentando `IDEA-22`);
    - `IDEA-17` (Corsia `M` — Revisione Tassonomia CVSS verso Rischio Tecnico, spostando le classi privacy/business dalla Confidenzialità CVSS al Data Mapping di `IDEA-02`).
-4. **Onda 3 — Scalabilità Assessment & Esperienza Pentest Live (`P1` / `P2`)**:
-   - `IDEA-03` (Corsia `L` — Import Excel/CSV ServiceNow multi-issue + persistenza DB Django) → verifica sul campo con un export reale;
-   - `IDEA-04` (Corsia `M` — Condivisione Risultati Live per Ruolo: Pentester / Ingegneria / Sviluppatori) e `IDEA-05` (Corsia `L` — Parser Minuta di Kick-off) → verifica sul campo in una sessione pentest reale.
-5. **Onda 4 — Correlazione Avanzata (`P3`)**:
+5. **Onda 3 — Scalabilità Assessment & Esperienza Pentest Live (`P1` / `P2`)**:
+   - `IDEA-03` (Corsia `L` — Import Excel/CSV ServiceNow multi-issue + persistenza DB Django su modello single-issue ormai stabilizzato);
+   - `IDEA-04` (Corsia `M` — Condivisione Risultati Live per Ruolo: Pentester / Ingegneria / Sviluppatori) e `IDEA-05` (Corsia `L` — Parser Minuta di Kick-off).
+6. **Onda 4 — Correlazione Avanzata (`P3`)**:
    - `IDEA-06` (Corsia `L` — Attack Chain Analyzer, Fattore V Req. 20) → verifica sul campo su un assessment multi-issue completo.
