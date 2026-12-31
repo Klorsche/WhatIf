@@ -30,21 +30,21 @@
 
 | ID | Titolo | Priorità | Corsia | Dipende da | Stato | File probabili |
 |---|---|---|---|---|---|---|
-| `IDEA-17` | **Revisione Tassonomia CVSS verso Rischio Tecnico** | `P2` | `M` | `IDEA-16` | `Inbox` | `cvss_submetrics.json`, `App.vue` |
-| `IDEA-14` | **Selettore Scenario Operativo** (Esterno/Destrutturato vs Pentest Strutturato) | `P1` | `M` | `IDEA-13` | `Analisi` | `backend/data/triage_scenarios.json`, `engine.py`, `App.vue` |
-| `IDEA-01` | **Nuovi Output di Rischio**: Impatto Tecnico, Indice di Probabilità e Priority Raffinata | `P1` | `L` | `IDEA-13` | `Analisi` | `engine.py`, `views.py`, `App.vue` |
+| `IDEA-14` | **Selettore Scenario Operativo** (Esterno/Destrutturato vs Pentest Strutturato) | `P1` | `M` | `IDEA-13` ✅ | `Analisi` | `backend/data/triage_scenarios.json`, `engine.py`, `App.vue` |
+| `IDEA-01` | **Nuovi Output di Rischio**: Impatto Tecnico, Indice di Probabilità e Priority Raffinata | `P1` | `L` | `IDEA-13` ✅ | `Analisi` | `engine.py`, `views.py`, `App.vue` |
 | `IDEA-02` | **Schede di Contesto Asset**: System Mapping & Data Mapping | `P1` | `L` | `IDEA-01` | `Inbox` | `context_questions.json`, `engine.py`, `App.vue` |
 | `IDEA-03` | **Import Multi-Issue da ServiceNow (Excel/CSV)** & Persistenza su DB | `P1` | `L` | `IDEA-02` | `Inbox` | `backend/api/models.py`, `views.py`, `App.vue` |
+| `IDEA-17` | **Revisione Tassonomia CVSS verso Rischio Tecnico** | `P2` | `M` | `IDEA-16` ✅ | `Inbox` | `cvss_submetrics.json`, `App.vue` |
 | `IDEA-04` | **Modalità Pentest — Condivisione Risultati Live per Ruolo** | `P2` | `M` | `IDEA-01`, `IDEA-14` | `Inbox` | `technical_triage_questions.json`, `App.vue` |
 | `IDEA-05` | **Modalità Pentest — Parser Minuta di Kick-off** | `P2` | `L` | `IDEA-02`, `IDEA-14` | `Inbox` | `engine.py`, `views.py`, `App.vue` |
-| `IDEA-06` | **Attack Chain Analyzer** (correlazione multi-issue — Fattore V Req. 20) | `P3` | `L` | `IDEA-03`, `IDEA-13` | `Inbox` | `backend/data/attack_chains.json`, `engine.py`, `App.vue` |
+| `IDEA-06` | **Attack Chain Analyzer** (correlazione multi-issue — Fattore V Req. 20) | `P3` | `L` | `IDEA-03`, `IDEA-13` ✅ | `Inbox` | `backend/data/attack_chains.json`, `engine.py`, `App.vue` |
 
 ### Blocco B — Miglioramenti Rapidi & Debito Tecnico (Attivi)
 
 | ID | Titolo | Priorità | Corsia | Dipende da | Stato | File probabili |
 |---|---|---|---|---|---|---|
-| `IDEA-09` | **Espansione Famiglie Domande Triage (Tab 2)**: CSRF, IDOR, RCE, TLS, Secrets | `P2` | `S` | — | `Inbox` | `backend/data/technical_triage_questions.json`, `tests.py` |
 | `IDEA-11` | **Refactor Modulare di `App.vue`** (componenti separati per Tab) | `P2` | `M` | — | `Pronta` | `frontend/src/App.vue`, `frontend/src/components/*` |
+| `IDEA-09` | **Espansione Famiglie Domande Triage (Tab 2)**: CSRF, IDOR, RCE, TLS, Secrets | `P2` | `S` | — | `Inbox` | `backend/data/technical_triage_questions.json`, `tests.py` |
 
 *(Idee già `Validata`: `IDEA-07`, `IDEA-08`, `IDEA-10`, `IDEA-12`, `IDEA-13`, `IDEA-15`, `IDEA-16`, `IDEA-18`, `IDEA-19`, `IDEA-20` → archiviate in [`docs/archive/IDEAS_DONE.md`](./archive/IDEAS_DONE.md).)*
 
@@ -72,8 +72,6 @@
 - **Domande aperte prima dello sviluppo**:
   - Nel caso di **Fonte Esterna / Destrutturata**, vuoi prevedere anche un flag rapido di stato *"Segnalazione da confermare / Confermata"* (dato che i criteri `Req. 20` di Emergency/Urgent/ACN parlano esplicitamente di *"confirmed vulnerabilities"*)?
   - Quando gli **Sviluppatori non sono presenti** al tavolo, ti è utile che le domande di livello codice possano essere marcate come *"Da verificare con Dev (Action Item)"* e finite automaticamente in una sezione dedicata del Verbale?
-- **Stato Implementazione (29/12/2026 — `In Verifica sul Campo`, branch `evo/idea-20-pertinence`)**:
-  - Motore autorevole server-side (`G1..G11`), bonifica data-driven JSON (`countermeasures.json`, `technical_triage_questions.json`, `coherence_rules.json` con `COH-R21` e `COH-R08` estesa agli 8 controlli perimetrali), audit offline deterministico su 284/284 record scorable, **Gate indipendente `08 Security Architect` promosso a `VALIDATO`** (incluse ricalibrazioni `D1..D4` e hardening `O1..O5`), integrazione UI Tab 2/Tab 3/Tab 4/Verbale/Note AVIT, 96 test Django verdi (`TC-PERT-01..10`, `TC-UI-13`) e build Vite OK.
 - **Criterio di verifica sul campo**: Eseguire 1 triage simulato di *Responsible Disclosure / Bug Bounty* e 1 triage di *Pentest* (con e senza Sviluppatori presenti), verificando che il tool mostri solo le domande pertinenti agli interlocutori realmente al tavolo e imposti correttamente il Fattore IV (*External knowledge*) nel calcolo e nel Verbale.
 
 ---
@@ -87,8 +85,6 @@
 - **Domande aperte prima dello sviluppo**:
   - Come vuoi espressi *Impatto Tecnico* e *Indice di Probabilità* (es. etichette 4 livelli `Low / Medium / High / Critical` + punteggio numerico trasparente `0–10` o `1–4`)?
   - Il punteggio CVSS Environmental deve restare visibile accanto ai nuovi indici? (Consigliato: sì, per retrocompatibilità e tracciabilità con ServiceNow).
-- **Stato Implementazione (29/12/2026 — `In Verifica sul Campo`, branch `evo/idea-20-pertinence`)**:
-  - Motore autorevole server-side (`G1..G11`), bonifica data-driven JSON (`countermeasures.json`, `technical_triage_questions.json`, `coherence_rules.json` con `COH-R21` e `COH-R08` estesa agli 8 controlli perimetrali), audit offline deterministico su 284/284 record scorable, **Gate indipendente `08 Security Architect` promosso a `VALIDATO`** (incluse ricalibrazioni `D1..D4` e hardening `O1..O5`), integrazione UI Tab 2/Tab 3/Tab 4/Verbale/Note AVIT, 96 test Django verdi (`TC-PERT-01..10`, `TC-UI-13`) e build Vite OK.
 - **Criterio di verifica sul campo**: Provare 6 vulnerability reali (una per livello di Req. 20, es. SQLi pubblica, XSS con HttpOnly, SSRF dietro egress filter, TLS debole, IDOR, hardening informativo) e verificare che Impatto, Probabilità e Priority/SLA siano percepiti come sensati e difendibili sia dalla 2LoD sia da Ingegneria.
 
 ---
@@ -103,8 +99,6 @@
 - **Domande aperte prima dello sviluppo**:
   - Quali campi reali contengono le estrazioni ServiceNow di *System Mapping* e *Data Mapping*? (Anche uno schema/header anonimizzato o un export di esempio basta per allinearli al 100%).
   - In che modo la distinzione *Sistema Master vs Contenitore/Replica* deve pesare su `CR` / `IR` / `AR`? (Es. *Master* amplifica soprattutto Integrità `IR` e Disponibilità `AR`, mentre *Contenitore* di dati sensibili mantiene alto `CR`).
-- **Stato Implementazione (29/12/2026 — `In Verifica sul Campo`, branch `evo/idea-20-pertinence`)**:
-  - Motore autorevole server-side (`G1..G11`), bonifica data-driven JSON (`countermeasures.json`, `technical_triage_questions.json`, `coherence_rules.json` con `COH-R21` e `COH-R08` estesa agli 8 controlli perimetrali), audit offline deterministico su 284/284 record scorable, **Gate indipendente `08 Security Architect` promosso a `VALIDATO`** (incluse ricalibrazioni `D1..D4` e hardening `O1..O5`), integrazione UI Tab 2/Tab 3/Tab 4/Verbale/Note AVIT, 96 test Django verdi (`TC-PERT-01..10`, `TC-UI-13`) e build Vite OK.
 - **Criterio di verifica sul campo**: Compilare o importare System Mapping + Data Mapping di un sistema reale e verificare che la differenza tra sistema *Master di PII su Internet* vs *Replica interna non critica* produca una variazione chiara e spiegabile di Impatto/Probabilità/Priority.
 
 ---
@@ -118,8 +112,6 @@
 - **Domande aperte prima dello sviluppo**:
   - Quali colonne contiene l'Excel delle Security Issues esportato da ServiceNow (es. numero issue, titolo, descrizione tecnica, CVSS vector/score, asset/CI, sorgente `Pentest` vs `VA/SAST/DAST`, stato)?
   - Serve anche l'export di ritorno in Excel/CSV per aggiornare ServiceNow dopo la condivisione?
-- **Stato Implementazione (29/12/2026 — `In Verifica sul Campo`, branch `evo/idea-20-pertinence`)**:
-  - Motore autorevole server-side (`G1..G11`), bonifica data-driven JSON (`countermeasures.json`, `technical_triage_questions.json`, `coherence_rules.json` con `COH-R21` e `COH-R08` estesa agli 8 controlli perimetrali), audit offline deterministico su 284/284 record scorable, **Gate indipendente `08 Security Architect` promosso a `VALIDATO`** (incluse ricalibrazioni `D1..D4` e hardening `O1..O5`), integrazione UI Tab 2/Tab 3/Tab 4/Verbale/Note AVIT, 96 test Django verdi (`TC-PERT-01..10`, `TC-UI-13`) e build Vite OK.
 - **Criterio di verifica sul campo**: Caricare un export Excel reale di un assessment (anche anonimizzato), lavorare 3–5 issue, ricaricare il browser verificando zero perdita di dati ed esportare il riepilogo completo.
 
 ---
@@ -135,8 +127,6 @@
   - Consentire di far incidere esplicitamente le risposte confermate al tavolo (fattori aggravanti/mitiganti) sul fine-tuning di Probabilità, Impatto e Priority, con tracciabilità completa nel Verbale.
 - **Domande aperte prima dello sviluppo**:
   - Le risposte confermate in Condivisione Risultati devono modificare solo Probabilità/Impatto (fattori aggravanti/mitiganti) o anche proporre automaticamente l'aggiustamento delle metriche CVSS base/ambientali (es. `HttpOnly` attivo → abbassa `MC`)?
-- **Stato Implementazione (29/12/2026 — `In Verifica sul Campo`, branch `evo/idea-20-pertinence`)**:
-  - Motore autorevole server-side (`G1..G11`), bonifica data-driven JSON (`countermeasures.json`, `technical_triage_questions.json`, `coherence_rules.json` con `COH-R21` e `COH-R08` estesa agli 8 controlli perimetrali), audit offline deterministico su 284/284 record scorable, **Gate indipendente `08 Security Architect` promosso a `VALIDATO`** (incluse ricalibrazioni `D1..D4` e hardening `O1..O5`), integrazione UI Tab 2/Tab 3/Tab 4/Verbale/Note AVIT, 96 test Django verdi (`TC-PERT-01..10`, `TC-UI-13`) e build Vite OK.
 - **Criterio di verifica sul campo**: Usare il tool dal vivo (o in simulazione) su una call di condivisione pentest e misurare se le domande taggate per ruolo aiutano davvero a guidare la discussione senza attrito.
 
 ---
@@ -151,8 +141,6 @@
 - **Domande aperte prima dello sviluppo**:
   - Approccio **deterministico/offline** (regole + dizionario cybersecurity, zero dati esterni, 100% compatibile Zscaler) oppure **LLM aziendale/configurabile** con fallback offline?
   - Formato tipico delle minute di kick-off (testo copiato da Confluence/email/Teams, `.docx`, `.pdf`)?
-- **Stato Implementazione (29/12/2026 — `In Verifica sul Campo`, branch `evo/idea-20-pertinence`)**:
-  - Motore autorevole server-side (`G1..G11`), bonifica data-driven JSON (`countermeasures.json`, `technical_triage_questions.json`, `coherence_rules.json` con `COH-R21` e `COH-R08` estesa agli 8 controlli perimetrali), audit offline deterministico su 284/284 record scorable, **Gate indipendente `08 Security Architect` promosso a `VALIDATO`** (incluse ricalibrazioni `D1..D4` e hardening `O1..O5`), integrazione UI Tab 2/Tab 3/Tab 4/Verbale/Note AVIT, 96 test Django verdi (`TC-PERT-01..10`, `TC-UI-13`) e build Vite OK.
 - **Criterio di verifica sul campo**: Incollare 2–3 minute di kick-off reali (o anonimizzate) e misurare precisione/rumore delle mitigazioni suggerite: l'analista deve risparmiare tempo senza dover scartare troppi suggerimenti errati.
 
 ---
@@ -170,8 +158,6 @@
   - Calcolare un **Chain Uplift** (severità/priority della catena vs singole issue) e riportare le catene evidenziate nel Verbale di Condivisione per discuterle con Pentester e Ingegneria.
 - **Domande aperte prima dello sviluppo**:
   - La presenza di una catena deve alzare automaticamente la priority delle singole issue coinvolte (es. *"Elevata a P1 per partecipazione a Chain #1"*) oppure mostrarla come scheda/rischio composto separato accanto alle singole issue?
-- **Stato Implementazione (29/12/2026 — `In Verifica sul Campo`, branch `evo/idea-20-pertinence`)**:
-  - Motore autorevole server-side (`G1..G11`), bonifica data-driven JSON (`countermeasures.json`, `technical_triage_questions.json`, `coherence_rules.json` con `COH-R21` e `COH-R08` estesa agli 8 controlli perimetrali), audit offline deterministico su 284/284 record scorable, **Gate indipendente `08 Security Architect` promosso a `VALIDATO`** (incluse ricalibrazioni `D1..D4` e hardening `O1..O5`), integrazione UI Tab 2/Tab 3/Tab 4/Verbale/Note AVIT, 96 test Django verdi (`TC-PERT-01..10`, `TC-UI-13`) e build Vite OK.
 - **Criterio di verifica sul campo**: Caricare un set reale di finding di un pentest con almeno 1–2 catene note e verificare che il motore le individui senza generare catene teoriche improbabili.
 
 ---
@@ -183,11 +169,19 @@
 
 ---
 
-## Proposta di Sequenza Ordinata (Step-by-Step con Verifica sul Campo)
+## Proposta di Sequenza Ordinata (Roadmap in 5 Onde con Verifica sul Campo)
 
-1. **Step 0 (Opzionale, basso rischio — Quick Win)**: `IDEA-11` (modularizzare `App.vue`) + `IDEA-10` (debounce API), così le feature successive si innestano su un frontend pulito e facilmente reversibile.
-2. **Step 1 (Governance & Cuore del modello)**: `IDEA-13` (Priority a 6 livelli & Risk SLA Matrix da Req. 20 + 2LoD Override + Caso Speciale ACN L. 90/2024) + `IDEA-14` (Selettore Scenario Operativo Esterno/Destrutturato vs Pentest Strutturato) + `IDEA-01` (Impatto Tecnico + Indice di Probabilità) → verifica sul campo su casi reali (incluso 1 Bug Bounty/Responsible Disclosure e 1 Pentest).
-3. **Step 2 (Contesto Asset)**: `IDEA-02` (System Mapping + Data Mapping, inclusa distinzione *Corporate* vs *Customer Product/Service* e *Master* vs *Contenitore*) → verifica sul campo confrontando 2 sistemi diversi.
-4. **Step 3 (Flusso Multi-Issue reale)**: `IDEA-03` (Import Excel ServiceNow + persistenza DB) → verifica sul campo con un export reale.
-5. **Step 4 (Modalità Pentest)**: `IDEA-04` (Condivisione Live per Ruolo) e poi `IDEA-05` (Parser Minuta di Kick-off) → verifica sul campo in una sessione pentest reale.
-6. **Step 5 (Correlazione avanzata)**: `IDEA-06` (Attack Chain Analyzer) → verifica sul campo su un assessment multi-issue completo.
+1. **Onda 0 — Fondazione Frontend & Quick Win (basso rischio, subito eseguibili)**:
+   - `IDEA-11` (Corsia `M`, `Pronta` — modularizzare `App.vue` da 120 KB in componenti per Tab + composable condiviso) per ridurre regressioni e consumo token su tutte le feature successive;
+   - `IDEA-09` (Corsia `S` — espansione famiglie Tab 2: CSRF, IDOR, RCE, TLS, Secrets) per valorizzare subito il motore di pertinenza validato con `IDEA-20`.
+2. **Onda 1 — Cuore Operativo & Spiegabilità del Rischio (`P1`, dipendenze già validate)**:
+   - `IDEA-14` (Corsia `M` — Selettore Scenario Operativo *Fonte Esterna/Destrutturata* vs *Pentest Strutturato*, con aggancio automatico al Fattore IV Req. 20);
+   - `IDEA-01` (Corsia `L` — Impatto Tecnico, Indice di Probabilità e Priority Raffinata Req. 20, con Gate `08 Security Architect`) → verifica sul campo su casi reali (1 Bug Bounty/Responsible Disclosure e 1 Pentest).
+3. **Onda 2 — Contesto Asset & Disaccoppiamento Tecnico/Business (`P1` / `P2`)**:
+   - `IDEA-02` (Corsia `L` — System Mapping + Data Mapping, inclusa distinzione *Cloud Pubblico vs VPC interna* e *Sistema Master vs Contenitore/Replica*) → verifica sul campo confrontando 2 sistemi diversi;
+   - `IDEA-17` (Corsia `M` — Revisione Tassonomia CVSS verso Rischio Tecnico, spostando le classi privacy/business dalla Confidenzialità CVSS al Data Mapping di `IDEA-02`).
+4. **Onda 3 — Scalabilità Assessment & Esperienza Pentest Live (`P1` / `P2`)**:
+   - `IDEA-03` (Corsia `L` — Import Excel/CSV ServiceNow multi-issue + persistenza DB Django) → verifica sul campo con un export reale;
+   - `IDEA-04` (Corsia `M` — Condivisione Risultati Live per Ruolo: Pentester / Ingegneria / Sviluppatori) e `IDEA-05` (Corsia `L` — Parser Minuta di Kick-off) → verifica sul campo in una sessione pentest reale.
+5. **Onda 4 — Correlazione Avanzata (`P3`)**:
+   - `IDEA-06` (Corsia `L` — Attack Chain Analyzer, Fattore V Req. 20) → verifica sul campo su un assessment multi-issue completo.
