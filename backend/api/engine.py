@@ -2523,7 +2523,7 @@ def compute_priority(
     av = _effective_metric(base_metrics, modified_metrics, "AV")
     pr = _effective_metric(base_metrics, modified_metrics, "PR")
     ac = _effective_metric(base_metrics, modified_metrics, "AC")
-    intrinsic_ac = _effective_metric(base_metrics, phase1_modified_metrics, "AC")
+    intrinsic_ac = base_metrics["AC"]
     ui = _effective_metric(base_metrics, modified_metrics, "UI")
 
     raw_exposure = ctx.get("exposure")

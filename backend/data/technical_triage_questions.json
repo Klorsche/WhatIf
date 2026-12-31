@@ -46,29 +46,39 @@
         },
         {
           "id": "xss_cookie_flags",
-          "title": "Protezione Token di Sessione (HttpOnly & SameSite)",
-          "exclude_keywords": ["cookie without httponly", "automated emails"],
-          "question_to_ask": "I cookie di sessione applicativi e i token sensibili hanno i flag HttpOnly, Secure e SameSite (Lax/Strict) attivi?",
-          "analyst_guidance": "Il rischio primario di un XSS è il furto di sessione via 'document.cookie'. Con HttpOnly attivo, JavaScript NON può leggere il cookie! L'impatto si riduce ad azioni sul DOM o redirect, smentendo l'impatto di 'Account Takeover immediato' spesso dichiarato dai pentester.",
+          "title": "Esposizione Token di Sessione a JavaScript (HttpOnly / LocalStorage)",
+          "exclude_keywords": ["cookie without httponly", "automated emails", "html injection"],
+          "question_to_ask": "Il token o cookie di sessione è leggibile da JavaScript (assenza del flag HttpOnly o memorizzazione in LocalStorage/SessionStorage)?",
+          "analyst_guidance": "Per un XSS contano solo HttpOnly e LocalStorage/SessionStorage (i flag Secure e SameSite riguardano invece trasporto HTTPS/MITM e CSRF e si verificano nella domanda dedicata alla sessione). Attenzione: anche con HttpOnly attivo, su uno Stored XSS o un'app con API autenticate same-origin un payload JS può comunque leggere dati PII o eseguire azioni come la vittima via fetch()/XHR.",
           "options": [
             {
-              "label": "HttpOnly e Secure Attivi",
+              "label": "HttpOnly Attivo (Sessione protetta da lettura JS)",
               "posture": "Mitigante",
-              "details": "I token di sessione non possono essere esfiltrati via script. Furto credenziali bloccato.",
+              "details": "Il cookie di sessione non è leggibile da document.cookie (resta possibile l'abuso same-origin via fetch/XHR se non bloccato da CSP).",
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MC": "L" },
-                "justification": "I flag HttpOnly e Secure impediscono la lettura del token via script, riducendo l'impatto su Confidentiality (C)."
+                "justification": "Il flag HttpOnly impedisce la lettura diretta del token di sessione via script, riducendo l'impatto su Confidentiality (C). Valutare comunque possibili azioni same-origin via DOM/XHR."
+              }
+            },
+            {
+              "label": "Cookie non di sessione / Nessun dato sensibile accessibile via JS",
+              "posture": "Neutro",
+              "details": "Il cookie privo di HttpOnly non trasporta token di sessione o l'applicazione non espone dati sensibili/PII leggibili via script.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": {},
+                "justification": "Postura neutra: l'assenza di HttpOnly su cookie tecnici o non di sessione non comporta furto di sessione né variazione rispetto al profilo base."
               }
             },
             {
               "label": "Sessione memorizzata in LocalStorage / Cookie senza HttpOnly",
               "posture": "Aggravante",
-              "details": "I token JWT o cookie sono immediatamente accessibili via script: account takeover totale.",
+              "details": "Il token di sessione privilegiato/utente o JWT è direttamente leggibile via script (esfiltrazione sessione / ATO).",
               "linked_countermeasures": [],
               "triage_cvss_impact": {
                 "modified_metrics": { "MC": "H" },
-                "justification": "Token accessibili direttamente da JavaScript con rischio di furto sessione completo su Confidentiality (C)."
+                "justification": "Token di sessione sensibile accessibile direttamente da JavaScript con rischio di furto sessione completo su Confidentiality (C)."
               }
             },
             {
@@ -423,6 +433,45 @@
               }
             }
           ]
+        },
+        {
+          "id": "auth_cookie_transport_samesite",
+          "title": "Flag Trasporto & Cross-Site sui Cookie di Sessione (Secure & SameSite)",
+          "exclude_keywords": ["xss", "cross-site scripting", "sql injection", "sqli", "ssrf", "cookie without httponly"],
+          "question_to_ask": "I cookie di sessione applicativi impostano correttamente i flag Secure (solo HTTPS) e SameSite (Lax/Strict)?",
+          "analyst_guidance": "I flag Secure e SameSite proteggono rispettivamente dal transito in chiaro (MITM su HTTP) e dall'invio cross-site automatico (CSRF): sono pertinenti per verifiche di autenticazione, sessione e CSRF, non per bloccare la lettura JS in un XSS.",
+          "options": [
+            {
+              "label": "Secure e SameSite (Lax/Strict) Attivi",
+              "posture": "Mitigante",
+              "details": "Il cookie di sessione viaggia solo su HTTPS e non viene inviato automaticamente in richieste cross-site.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MAC": "H" },
+                "justification": "I flag Secure e SameSite (Lax/Strict) aumentano la complessità di attacchi MITM e CSRF su Attack Complexity (AC)."
+              }
+            },
+            {
+              "label": "Configurazione Parziale (solo Secure o SameSite=None)",
+              "posture": "Neutro",
+              "details": "Protezione parziale: verifica la presenza di token anti-CSRF o HSTS complementari.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": {},
+                "justification": "Postura neutra: configurazione parziale dei flag di trasporto/cross-site senza variazione deterministica sullo score base."
+              }
+            },
+            {
+              "label": "Flag Secure e SameSite Assenti",
+              "posture": "Aggravante",
+              "details": "Il cookie può essere inviato in chiaro su HTTP o allegato automaticamente a richieste cross-site.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MAC": "L" },
+                "justification": "L'assenza dei flag Secure e SameSite facilita attacchi di intercettazione in transito e richieste cross-site su Attack Complexity (AC)."
+              }
+            }
+          ]
         }
       ]
     },
@@ -492,11 +541,11 @@
             {
               "label": "Nessuna Cifratura",
               "posture": "Aggravante",
-              "details": "Dati in chiaro leggibili direttamente.",
+              "details": "Dati in chiaro leggibili direttamente in caso di accesso indebito (amplifica l'impatto solo se la vulnerabilità espone dati con C > None).",
               "linked_countermeasures": [],
               "triage_cvss_impact": {
-                "modified_metrics": { "MC": "H" },
-                "justification": "L'assenza di cifratura rende i dati direttamente leggibili in caso di accesso indebito su Confidentiality (C)."
+                "modified_metrics": { "CR": "H" },
+                "justification": "L'assenza di cifratura at-rest amplifica la criticità sul requisito di Confidenzialità per i dati effettivamente esposti, restando inerte (0.0) quando il profilo non presenta impatto su Confidentiality (C)."
               }
             }
           ]

@@ -524,8 +524,8 @@ class DataIntegrityTests(SimpleTestCase):
                         self.assertEqual(linked, [], f"Neutro option {qid}/{opt.get('label')} must have empty linked_countermeasures")
                         self.assertEqual(mods, {}, f"Neutro option {qid}/{opt.get('label')} must have empty modified_metrics")
 
-        self.assertEqual(total_questions, 16)
-        self.assertEqual(total_options, 42)
+        self.assertEqual(total_questions, 17)
+        self.assertEqual(total_options, 46)
 
     def test_fastweb_cvss_submetrics_idea16_schema_isolation_and_hygiene(self):
         """TC-DATA-09: Validate IDEA-16 cvss_submetrics.json counts, isolation, exact ServiceNow labels, referential integrity, and lexical hygiene."""
@@ -1294,7 +1294,7 @@ class EngineUnitTests(SimpleTestCase):
         res_2c = calculate_real_risk(
             vec_xss_ch,
             [],
-            technical_answers={"xss_cookie_flags": {"label": "HttpOnly e Secure Attivi"}},
+            technical_answers={"xss_cookie_flags": {"label": "HttpOnly Attivo (Sessione protetta da lettura JS)"}},
         )
         self.assertEqual(res_2c["real_risk_score"], 6.1)
         self.assertEqual(res_2c["countermeasure_delta"], -2.1)
@@ -1402,16 +1402,17 @@ class EngineUnitTests(SimpleTestCase):
         self.assertEqual(res_4d["real_risk_score"], 8.6)
         self.assertIn("MS:C", res_4d["modified_vector"])
 
-        # Caso 5: Guardia original_score == 0.0 aggravato (con triage_family esplicita)
+        # Caso 5: Guardia original_score == 0.0 con cloud_encryption -> CR:H non forza MC:H (resta 0.0 / P6 - Low + COH-R01D)
         res_5 = calculate_real_risk(
             "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N",
             [],
             technical_answers={"cloud_encryption": {"label": "Nessuna Cifratura"}},
             triage_family="cloud_misconfig",
         )
-        self.assertEqual(res_5["aggravated_score"], 7.5)
-        self.assertEqual(res_5["real_risk_score"], 7.5)
-        self.assertEqual(res_5["action_priority"], "P1 - Emergency")  # C:H pubblico senza auth
+        self.assertEqual(res_5["aggravated_score"], 0.0)
+        self.assertEqual(res_5["real_risk_score"], 0.0)
+        self.assertEqual(res_5["action_priority"], "P6 - Low")
+        self.assertIn("COH-R01D", [w["id"] for w in res_5["coherence_warnings"]])
 
         # Caso 6: gen_logging_alerting Detective/MTTD 0.0
         res_6 = calculate_real_risk(
@@ -2192,7 +2193,7 @@ class ApiEndpointTests(SimpleTestCase):
                 "active_countermeasures": [],
                 "technical_answers": {
                     "xss_cookie_flags": {
-                        "label": "HttpOnly e Secure Attivi",
+                        "label": "HttpOnly Attivo (Sessione protetta da lettura JS)",
                         "posture": "Aggravante",
                         "triage_cvss_impact": {"modified_metrics": {"MC": "H", "MI": "H"}},
                     }
@@ -2233,7 +2234,7 @@ class ApiEndpointTests(SimpleTestCase):
                 "cvss_vector": vec_xss,
                 "active_countermeasures": [],
                 "technical_answers": {
-                    "xss_cookie_flags": {"label": "HttpOnly e Secure Attivi"},
+                    "xss_cookie_flags": {"label": "HttpOnly Attivo (Sessione protetta da lettura JS)"},
                     "sqli_privileges": {"label": "DBA / Root / sa (Superuser)"},
                 },
             },
@@ -2276,7 +2277,7 @@ class ApiEndpointTests(SimpleTestCase):
                 "active_countermeasures": [],
                 "triage_family": "xss",
                 "technical_answers": {
-                    "xss_cookie_flags": {"label": "HttpOnly e Secure Attivi"},
+                    "xss_cookie_flags": {"label": "HttpOnly Attivo (Sessione protetta da lettura JS)"},
                     "gen_logging_alerting": {"label": "Nessun Log dei Tentativi Falliti"},
                 },
             },
@@ -3218,7 +3219,7 @@ class PriorityMatrixTests(SimpleTestCase):
             "ACN segnala solo tematiche su asset esposti",
             "acn_derogation_approved",
             "[DEROGA FLOOR NORMATIVO ACN L. 90/2024]",
-            "Priority & Risk SLA (Req. 20 — rischio tecnico)",
+            "Priorità &amp; SLA di Remediation (rischio tecnico)",
             "Override 2LoD (Priority finale)",
             'maxlength="1000"',
             "sanitizeSingleLine",
@@ -3285,7 +3286,7 @@ class CoherenceRulesTestCase(SimpleTestCase):
         self.assertIn("COH-R02", [w["id"] for w in res_modified["coherence_warnings"]])
 
     def test_removed_false_positive_rules_do_not_trigger(self):
-        """TC-COH-04: Nessun falso positivo su PR:N+Area Riservata, S:C+Sandbox o S:U+DBA."""
+        """TC-COH-04: PR:N+Area Riservata attiva COH-R03C (IDEA-21); nessun falso positivo su S:C+Sandbox o S:U+DBA."""
         res_xss = calculate_real_risk(
             "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
             [],
@@ -3294,7 +3295,10 @@ class CoherenceRulesTestCase(SimpleTestCase):
                 "xss_domain_isolation": "Dominio Dedicato / Sandbox Isolato",
             },
         )
-        self.assertEqual(res_xss["coherence_warnings"], [])
+        w_xss = {w["id"]: w for w in res_xss["coherence_warnings"]}
+        self.assertIn("COH-R03C", w_xss)
+        self.assertTrue(w_xss["COH-R03C"]["reduces_risk_warning"])
+        self.assertEqual(len(w_xss), 1)
 
         res_sqli = calculate_real_risk(
             "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
@@ -3628,7 +3632,7 @@ class CoherenceRulesTestCase(SimpleTestCase):
         self.assertTrue(any(p.get("requires_free_text") for p in presets))
 
         rules = cfg.get("rules", [])
-        self.assertEqual(len(rules), 46)
+        self.assertEqual(len(rules), 51)
         seen_ids = set()
         valid_base_metrics = set(REQUIRED_BASE_METRICS)
         valid_scopes = {"tab1_tab2", "tab1_tab3", "tab2_tab3", "finding_contradiction"}
@@ -4126,7 +4130,7 @@ class AuthoritativePertinenceTests(SimpleTestCase):
         self.assertEqual(body["catalog_vector"], sqli["cvss_vector"])
         self.assertEqual(body["resolved_triage_family"], "sqli")
         self.assertEqual(len(body["countermeasure_pertinence"]), 17)
-        self.assertEqual(len(body["triage_question_pertinence"]), 16)
+        self.assertEqual(len(body["triage_question_pertinence"]), 17)
 
         # 3. Unknown vulnerability_id -> HTTP 400 (fail-closed)
         resp_400_id = self.client.post(
@@ -4275,7 +4279,7 @@ class AuthoritativePertinenceTests(SimpleTestCase):
         res_cookie = calculate_real_risk(
             cookie_rec["cvss_vector"],
             [],
-            {"xss_cookie_flags": {"label": "HttpOnly e Secure Attivi"}},
+            {"xss_cookie_flags": {"label": "HttpOnly Attivo (Sessione protetta da lettura JS)"}},
             vulnerability_id=self._vid(cookie_rec),
         )
         self.assertEqual(res_cookie["triage_question_pertinence"]["xss_cookie_flags"]["status"], PERTINENCE_EXCLUDED)
@@ -4317,7 +4321,7 @@ class AuthoritativePertinenceTests(SimpleTestCase):
         """TC-PERT-11: Explicit finding-contradiction rules (COH-F01..F12) fire even on 0.0-excluded items without false alarms on orthogonal controls."""
         # 1. Cookie Without HttpOnly + HttpOnly Attivi / Token-Based Refresh Token HttpOnly -> COH-F01 fires, impact stays 0.0, reduces_risk_warning=False
         cookie = self._vuln("Cookie Without HttpOnly Attribute")
-        for opt_lbl in ("HttpOnly e Secure Attivi", "Architettura Token-Based con Refresh Token protetto"):
+        for opt_lbl in ("HttpOnly Attivo (Sessione protetta da lettura JS)", "Architettura Token-Based con Refresh Token protetto"):
             res_cookie = calculate_real_risk(
                 cookie["cvss_vector"],
                 [],
@@ -4350,7 +4354,7 @@ class AuthoritativePertinenceTests(SimpleTestCase):
             {"auth_mfa_enforced": {"label": "Nessun MFA (Solo Password Singola)"}},
             vulnerability_id=self._vid(missing_mfa),
         )
-        self.assertEqual(res_mfa_no["coherence_warnings"], [])
+        self.assertIn("COH-F02E", [w["id"] for w in res_mfa_no["coherence_warnings"]])
 
         # 3. No Auditing or Logging Logic (CWE-778) + SIEM Real-time & CTRL-SIEM -> COH-F03A & COH-F03B
         no_log = self._vuln("No Auditing or Logging Logic")
@@ -4442,6 +4446,115 @@ class AuthoritativePertinenceTests(SimpleTestCase):
         sqli = self._vuln("SQL Injection")
         res_sqli = calculate_real_risk(sqli["cvss_vector"], ["CTRL-ENC-REST"], vulnerability_id=self._vid(sqli))
         self.assertEqual(res_sqli["coherence_warnings"], [])
+
+    def test_idea21_security_architect_recalibration(self):
+        """TC-ARCH-21: IDEA-21 — COH-R03C/D, COH-R01C/D, cookie split, intrinsic_ac, CTRL-HARDENING PR:N, catalogo UI:R."""
+        # 1. PR:N + Richiede Autenticazione Standard -> COH-R03D
+        res_r03d = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:H/I:H/A:N",
+            [],
+            {"xss_endpoint_exposure": {"label": "Richiede Autenticazione Standard"}},
+            triage_family="xss",
+        )
+        self.assertIn("COH-R03D", [w["id"] for w in res_r03d["coherence_warnings"]])
+
+        # 2. C:L + xss_cookie_flags (LocalStorage/senza HttpOnly) -> COH-R01C; opzione neutra -> 0.0 delta
+        res_r01c = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+            [],
+            {"xss_cookie_flags": {"label": "Sessione memorizzata in LocalStorage / Cookie senza HttpOnly"}},
+            triage_family="xss",
+        )
+        self.assertIn("COH-R01C", [w["id"] for w in res_r01c["coherence_warnings"]])
+
+        res_cookie_neutral = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+            [],
+            {"xss_cookie_flags": {"label": "Cookie non di sessione / Nessun dato sensibile accessibile via JS"}},
+            triage_family="xss",
+        )
+        self.assertEqual(res_cookie_neutral["total_delta"], 0.0)
+        self.assertNotIn("COH-R01C", [w["id"] for w in res_cookie_neutral["coherence_warnings"]])
+
+        # 3. auth_cookie_transport_samesite pertinente su auth_session ed esclusa su Reflected XSS
+        rxss = self._vuln("Reflected Cross-Site Scripting (XSS)")
+        res_rxss = calculate_real_risk(
+            rxss["cvss_vector"],
+            [],
+            {},
+            vulnerability_id=self._vid(rxss),
+        )
+        self.assertEqual(
+            res_rxss["triage_question_pertinence"]["auth_cookie_transport_samesite"]["status"],
+            PERTINENCE_OUT_OF_SCOPE,
+        )
+        missing_mfa = self._vuln("Missing MFA for Privileged Cloud Accounts")
+        res_auth_cookie = calculate_real_risk(
+            missing_mfa["cvss_vector"],
+            [],
+            {"auth_cookie_transport_samesite": {"label": "Secure e SameSite (Lax/Strict) Attivi"}},
+            vulnerability_id=self._vid(missing_mfa),
+        )
+        self.assertTrue(res_auth_cookie["triage_question_pertinence"]["auth_cookie_transport_samesite"]["is_pertinent"])
+
+        # 4. intrinsic_ac ancorato a base_metrics['AC']: AC:H + 'Nessun MFA' (MAC:L) resta P4 - High
+        res_ac_h = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            [],
+            {"auth_mfa_enforced": {"label": "Nessun MFA (Solo Password Singola)"}},
+            triage_family="auth_session",
+        )
+        self.assertEqual(res_ac_h["action_priority"], "P4 - High")
+
+        # 5. COH-R09A copre anche CTRL-HARDENING su PR:N effettivo
+        res_hard = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            ["CTRL-HARDENING"],
+            {},
+        )
+        w_hard = {w["id"]: w for w in res_hard["coherence_warnings"]}
+        self.assertIn("COH-R09A", w_hard)
+        self.assertTrue(w_hard["COH-R09A"]["reduces_risk_warning"])
+
+        # 6. cloud_encryption 'Nessuna Cifratura' su OCI Security Posture (0.0) resta 0.0 / P6 - Low; su caso cloud_misconfig pertinente con C:L attiva COH-R01D
+        oci = self._vuln("OCI Security Posture Misconfiguration")
+        res_oci = calculate_real_risk(
+            oci["cvss_vector"],
+            [],
+            {"cloud_encryption": {"label": "Nessuna Cifratura"}},
+            vulnerability_id=self._vid(oci),
+        )
+        self.assertEqual(res_oci["real_risk_score"], 0.0)
+        self.assertEqual(res_oci["action_priority"], "P6 - Low")
+
+        res_cloud_coh = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+            [],
+            {"cloud_encryption": {"label": "Nessuna Cifratura"}},
+            triage_family="cloud_misconfig",
+        )
+        self.assertIn("COH-R01D", [w["id"] for w in res_cloud_coh["coherence_warnings"]])
+
+        # 7. Catalogo bonificato: UI:R sui 4 record client-side / cross-origin e DOM XSS non salta mai a P1 - Emergency
+        for title in (
+            "DOM Based Cross-Site Scripting",
+            "CORS Configuration",
+            "Insecure Cross-Domain Policy",
+            "Overly Permissive Flash Cross-domain Policy",
+        ):
+            rec = self._vuln(title)
+            self.assertIn("/UI:R/", rec["cvss_vector"], f"Expected UI:R on {title}")
+
+        dom_xss = self._vuln("DOM Based Cross-Site Scripting")
+        res_dom = calculate_real_risk(
+            dom_xss["cvss_vector"],
+            [],
+            {"xss_cookie_flags": {"label": "Sessione memorizzata in LocalStorage / Cookie senza HttpOnly"}},
+            vulnerability_id=self._vid(dom_xss),
+        )
+        self.assertNotEqual(res_dom["action_priority"], "P1 - Emergency")
+        self.assertEqual(res_dom["action_priority"], "P4 - High")
+
 
 
 

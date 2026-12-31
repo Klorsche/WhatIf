@@ -113,6 +113,52 @@
       "audit_detail": "Tab 1 (C=High modificato) ↔ Tab 2 (sqli_data_exposure: Catalogo Pubblico / Dati Non Sensibili)"
     },
     {
+      "id": "COH-R01C",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "C",
+      "question_id": "xss_cookie_flags",
+      "when": {
+        "base_metric": { "metric": "C", "values": ["N", "L"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "xss_cookie_flags",
+            "option_labels": ["Sessione memorizzata in LocalStorage / Cookie senza HttpOnly"]
+          }
+        ]
+      },
+      "title": "Confidenzialità Nulla/Bassa in Tab 1 vs Token di Sessione Esposto a JS in Tab 2",
+      "message": "In Tab 1 la Confidenzialità è Nulla o Bassa, ma questa opzione in Tab 2 porta la Confidenzialità a High assumendo la presenza di un token di sessione o dati sensibili/PII leggibili da JavaScript. Verifica la metrica Confidenzialità in Tab 1 oppure seleziona 'Cookie non di sessione / Nessun dato sensibile accessibile via JS'.",
+      "avit_summary": "Divergenza tra confidenzialità nulla/bassa nel profilo base e token di sessione o dati sensibili esposti a JavaScript indicati in triage",
+      "audit_detail": "Tab 1 (C=None/Low) ↔ Tab 2 (xss_cookie_flags: Sessione memorizzata in LocalStorage / Cookie senza HttpOnly)"
+    },
+    {
+      "id": "COH-R01D",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "medium",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "C",
+      "question_id": "cloud_encryption",
+      "when": {
+        "base_metric": { "metric": "C", "values": ["N", "L"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "cloud_encryption",
+            "option_labels": ["Nessuna Cifratura"]
+          }
+        ]
+      },
+      "title": "Confidenzialità Nulla/Bassa in Tab 1 vs Nessuna Cifratura in Tab 2",
+      "message": "In Tab 1 la Confidenzialità è Nulla o Bassa, mentre in Tab 2 hai indicato 'Nessuna Cifratura'. L'assenza di cifratura at-rest è critica solo se lo storage contiene dati sensibili o PII: verifica la metrica Confidenzialità in Tab 1 (la risposta applica CR:H e non forza MC:H su dati non esposti).",
+      "avit_summary": "Divergenza tra confidenzialità nulla/bassa nel profilo base e assenza di cifratura at-rest indicata in triage",
+      "audit_detail": "Tab 1 (C=None/Low) ↔ Tab 2 (cloud_encryption: Nessuna Cifratura)"
+    },
+    {
       "id": "COH-R03A",
       "scope": "tab1_tab2",
       "tabs": [1, 2],
@@ -157,6 +203,52 @@
       "message": "In Tab 1 sono richiesti privilegi utente standard, mentre in Tab 2 l'endpoint è indicato come pubblico senza autenticazione. Verifica se allineare Tab 1 (eccezione lecita: Stored XSS iniettata da utente autenticato su pagina pubblica).",
       "avit_summary": "Divergenza tra privilegi utente nel profilo base ed endpoint pubblico senza autenticazione emerso in triage",
       "audit_detail": "Tab 1 (PR=Low) ↔ Tab 2 (xss_endpoint_exposure: Pubblico / Nessuna Autenticazione)"
+    },
+    {
+      "id": "COH-R03C",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 1,
+      "target_metric": "PR",
+      "question_id": "xss_endpoint_exposure",
+      "when": {
+        "base_metric": { "metric": "PR", "values": ["N"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "xss_endpoint_exposure",
+            "option_labels": ["Area Riservata / Solo Operatori Interni"]
+          }
+        ]
+      },
+      "title": "Nessun Privilegio (PR:N) in Tab 1 vs Area Riservata / Operatori Interni in Tab 2",
+      "message": "In Tab 1 la vulnerabilità non richiede privilegi (PR:N — anonimo), ma in Tab 2 hai indicato 'Area Riservata / Solo Operatori Interni' (che applica MPR:H riducendo score e/o Priority). Allinea i Privilegi Richiesti in Tab 1 oppure giustifica l'eccezione lecita (es. XSS pre-auth sulla pagina di login del portale operatori).",
+      "avit_summary": "Divergenza tra assenza di privilegi richiesti nel profilo base ed endpoint riservato a operatori interni indicato in triage",
+      "audit_detail": "Tab 1 (PR=None) ↔ Tab 2 (xss_endpoint_exposure: Area Riservata / Solo Operatori Interni)"
+    },
+    {
+      "id": "COH-R03D",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "medium",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "PR",
+      "question_id": "xss_endpoint_exposure",
+      "when": {
+        "base_metric": { "metric": "PR", "values": ["N"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "xss_endpoint_exposure",
+            "option_labels": ["Richiede Autenticazione Standard"]
+          }
+        ]
+      },
+      "title": "Nessun Privilegio (PR:N) in Tab 1 vs Autenticazione Standard in Tab 2",
+      "message": "In Tab 1 non sono richiesti privilegi (PR:N — anonimo), ma in Tab 2 hai selezionato 'Richiede Autenticazione Standard'. Ricontrolla la metrica Privilegi Richiesti in Tab 1 (eccezione lecita: Reflected XSS su pagina autenticata dove il privilegio riguarda la sessione della vittima o un flusso di login condiviso).",
+      "avit_summary": "Divergenza tra assenza di privilegi richiesti nel profilo base e autenticazione standard indicata in triage",
+      "audit_detail": "Tab 1 (PR=None) ↔ Tab 2 (xss_endpoint_exposure: Richiede Autenticazione Standard)"
     },
     {
       "id": "COH-R03B",
@@ -321,11 +413,11 @@
       "target_metric": "PR",
       "when": {
         "base_metric": { "metric": "PR", "values": ["N"], "source": "phase1_effective" },
-        "countermeasure_ids_any": ["CTRL-PAM"]
+        "countermeasure_ids_any": ["CTRL-PAM", "CTRL-HARDENING"]
       },
-      "title": "PAM attivo su vulnerabilità sfruttabile senza autenticazione",
-      "message": "Il profilo effettivo pre-mitigazione non richiede autenticazione, ma in Tab 3 è attivo il PAM ({cms}). Se il PAM funge da gateway/bastion che scherma l'intero endpoint, aggiorna Tab 1 o motiva la scelta; se invece gestisce solo credenziali di backoffice e l'endpoint resta esposto senza auth, disattivalo in Tab 3.",
-      "avit_summary": "Attivazione di gestione accessi privilegiati ({cms}) su una vulnerabilità sfruttabile senza autenticazione",
+      "title": "PAM / OS Hardening attivo su vulnerabilità sfruttabile senza autenticazione",
+      "message": "Il profilo effettivo pre-mitigazione non richiede autenticazione (PR:N), ma in Tab 3 risultano attive misure che impongono privilegi elevati ({cms}). Se il controllo funge da gateway/bastion o confina realmente l'intero endpoint, aggiorna Tab 1 o motiva la scelta; se invece riguarda solo accesso amministrativo/SO e l'endpoint remoto resta esposto pre-auth, disattivalo in Tab 3.",
+      "avit_summary": "Attivazione di controlli su privilegi/hardening ({cms}) su una vulnerabilità sfruttabile senza autenticazione",
       "audit_detail": "Tab 1/Fase 1 (PR effettivo=None) ↔ Tab 3 ({cm_ids})"
     },
     {
@@ -342,7 +434,7 @@
         "exclude_triage_families": ["auth_session"]
       },
       "title": "MFA attivo su vulnerabilità pre-autenticazione (non di login)",
-      "message": "Su un endpoint sfruttabile senza autenticazione, l'MFA ({cms}) non blocca l'exploit pre-auth e non riduce la Priority Req. 20 (è pertinente solo su flussi di login/autenticazione). Verifica se disattivarlo in Tab 3 o ricontrollare i Privilegi in Tab 1.",
+      "message": "Su un endpoint sfruttabile senza autenticazione, l'MFA ({cms}) non blocca l'exploit pre-auth e non riduce la Priorità & SLA (è pertinente solo su flussi di login/autenticazione). Verifica se disattivarlo in Tab 3 o ricontrollare i Privilegi in Tab 1.",
       "avit_summary": "Attivazione di autenticazione multi-fattore ({cms}) su una vulnerabilità sfruttabile senza autenticazione al di fuori dei flussi di login",
       "audit_detail": "Tab 1/Fase 1 (PR effettivo=None, famiglia ≠ auth_session) ↔ Tab 3 ({cm_ids})"
     },
@@ -610,7 +702,7 @@
           {
             "question_id": "xss_cookie_flags",
             "option_labels": [
-              "HttpOnly e Secure Attivi",
+              "HttpOnly Attivo (Sessione protetta da lettura JS)",
               "Architettura Token-Based con Refresh Token protetto"
             ]
           }
@@ -707,6 +799,33 @@
       "message": "La vulnerabilità segnala l'assenza di MFA proprio sugli account privilegiati/amministratori, ma in Tab 2 hai selezionato 'MFA Facoltativo / Solo su Amministratori' (impatto mantenuto a 0.0). Verifica se il finding è un Falso Positivo / già risolto oppure se mancano specifici account privilegiati cloud.",
       "avit_summary": "Contraddizione diretta tra il finding (assenza MFA su account privilegiati) e la dichiarazione di MFA attivo sugli amministratori (impatto 0.0)",
       "audit_detail": "Finding (Missing MFA for Privileged Cloud Accounts) ↔ Tab 2 (auth_mfa_enforced: MFA Facoltativo / Solo su Amministratori)"
+    },
+    {
+      "id": "COH-F02E",
+      "scope": "finding_contradiction",
+      "tabs": [2],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 2,
+      "question_id": "auth_mfa_enforced",
+      "when": {
+        "finding_cwes_any": ["CWE-308"],
+        "finding_keywords_any": [
+          "missing mfa",
+          "multi-factor authentication not used",
+          "missing mfa for privileged"
+        ],
+        "triage_answers_any": [
+          {
+            "question_id": "auth_mfa_enforced",
+            "option_labels": ["Nessun MFA (Solo Password Singola)"]
+          }
+        ]
+      },
+      "title": "Possibile double counting: finding su assenza MFA vs 'Nessun MFA' in Tab 2",
+      "message": "La vulnerabilità segnala già la mancata adozione dell'MFA: selezionare 'Nessun MFA (Solo Password Singola)' in Tab 2 può duplicare l'aggravamento già riflesso nel profilo base di catalogo. Valuta di azzerare la risposta oppure motivare l'aggravamento aggiuntivo.",
+      "avit_summary": "Possibile double counting tra finding di assenza MFA e selezione di 'Nessun MFA (Solo Password Singola)' in triage",
+      "audit_detail": "Finding (Missing MFA / CWE-308) ↔ Tab 2 (auth_mfa_enforced: Nessun MFA)"
     },
     {
       "id": "COH-F03A",

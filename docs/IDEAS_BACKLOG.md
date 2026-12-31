@@ -43,7 +43,8 @@
 
 | ID | Titolo | Priorità | Corsia | Dipende da | Stato | File probabili |
 |---|---|---|---|---|---|---|
-| `IDEA-11` | **Refactor Modulare di `App.vue`** (componenti separati per Tab) | `P2` | `M` | — | `Pronta` | `frontend/src/App.vue`, `frontend/src/components/*` |
+| `IDEA-21` | **Ricalibrazione Modello di Rischio, Coerenza Cross-Tab & Catalogo** (Audit Security Architect: `COH-R03C/D`, `COH-R01C/D`, `COH-F02E`, split cookie `HttpOnly` vs `Secure/SameSite`, `intrinsic_ac`, `CTRL-HARDENING` `PR:N`, `UI:R` su 4 record) | `P1` | `L` | `IDEA-13` ✅, `IDEA-19` ✅, `IDEA-20` ✅ | `In Verifica sul Campo` | `backend/data/coherence_rules.json`, `technical_triage_questions.json`, `cvss_submetrics.json`, `sn_vul_app_vul_entry_cleaned.json`, `backend/api/engine.py`, `backend/api/tests.py`, `Tab1CvssProfile.vue`, `Tab4SummaryReport.vue` |
+| `IDEA-11` | **Refactor Modulare di `App.vue`** (componenti separati per Tab) | `P2` | `M` | — | `In Verifica sul Campo` | `frontend/src/App.vue`, `frontend/src/components/*`, `frontend/src/composables/*`, `frontend/src/utils/triageFormatters.js` |
 | `IDEA-09` | **Espansione Famiglie Domande Triage (Tab 2)**: CSRF, IDOR, RCE, TLS, Secrets | `P2` | `S` | — | `Inbox` | `backend/data/technical_triage_questions.json`, `tests.py` |
 
 *(Idee già `Validata`: `IDEA-07`, `IDEA-08`, `IDEA-10`, `IDEA-12`, `IDEA-13`, `IDEA-15`, `IDEA-16`, `IDEA-18`, `IDEA-19`, `IDEA-20` → archiviate in [`docs/archive/IDEAS_DONE.md`](./archive/IDEAS_DONE.md).)*
@@ -164,6 +165,10 @@
 
 ### Blocco B — Quick Wins & Debito Tecnico Attivi (Dettaglio Sintetico)
 
+- **`IDEA-21` — Ricalibrazione Modello di Rischio, Coerenza Cross-Tab & Catalogo (Audit Security Architect)**:
+  - `coherence_rules.json`: aggiunte `COH-R03C` (`PR:N ↔ Area Riservata`, `reduces_risk_warning: true`), `COH-R03D` (`PR:N ↔ Richiede Autenticazione Standard`), `COH-R01C` (`C:N/L ↔ xss_cookie_flags LocalStorage/senza HttpOnly`), `COH-R01D` (`C:N/L ↔ cloud_encryption Nessuna Cifratura`), `COH-F02E` (double counting `Missing MFA / CWE-308 ↔ Nessun MFA`); estesa `COH-R09A` con `CTRL-HARDENING`; allineata `COH-F01` alla nuova label `"HttpOnly Attivo (Sessione protetta da lettura JS)"`.
+  - `technical_triage_questions.json`: `xss_cookie_flags` focalizzata su `HttpOnly / LocalStorage` (nuova opzione neutra `0.0`, `"html injection"` escluso, guidance `fetch()`/`XHR`); nuova domanda separata `auth_cookie_transport_samesite` in `auth_session` per `Secure` e `SameSite` (esclusa su XSS/SQLi/SSRF); `cloud_encryption[Nessuna Cifratura]` cambiata da `MC:H` a `CR:H` (inerte su `C:N`, aggiornate le 3 voci `C:H` in `cvss_submetrics.json`).
+  - `engine.py` & catalogo ServiceNow: `intrinsic_ac = base_metrics["AC"]` in `compute_priority()`; correzione `UI:N → UI:R` (e `cvss_base_score` ricalcolato con `CVSS3`) sui 4 record `DOM Based Cross-Site Scripting`, `CORS Configuration`, `Insecure Cross-Domain Policy`, `Overly Permissive Flash Cross-domain Policy`; banner informativo non bloccante per vettori `0.0` non profilati in `Tab1CvssProfile.vue` e `Tab4SummaryReport.vue`.
 - **`IDEA-09` — Espansione Famiglie Tab 2**: aggiungere famiglie dedicate in `technical_triage_questions.json` per *CSRF / Session Cookies*, *IDOR / Broken Access Control*, *Command Injection / RCE*, *TLS & Cryptography* e *Secrets / Data Storage*.
 - **`IDEA-11` — Refactor Modulare `App.vue`**: spezzare il componente monolitico in componenti per Tab + composable condiviso prima di introdurre nuove schermate (System/Data Mapping, Import Excel, Kick-off, Attack Chains).
 
@@ -172,7 +177,7 @@
 ## Proposta di Sequenza Ordinata (Roadmap in 5 Onde con Verifica sul Campo)
 
 1. **Onda 0 — Fondazione Frontend & Quick Win (basso rischio, subito eseguibili)**:
-   - `IDEA-11` (Corsia `M`, `Pronta` — modularizzare `App.vue` da 120 KB in componenti per Tab + composable condiviso) per ridurre regressioni e consumo token su tutte le feature successive;
+   - `IDEA-11` (Corsia `M`, `In Verifica sul Campo` — `App.vue` ridotto a shell snella ~100 righe con componenti per Tab, composables e utils dedicati) per ridurre regressioni e consumo token su tutte le feature successive;
    - `IDEA-09` (Corsia `S` — espansione famiglie Tab 2: CSRF, IDOR, RCE, TLS, Secrets) per valorizzare subito il motore di pertinenza validato con `IDEA-20`.
 2. **Onda 1 — Cuore Operativo & Spiegabilità del Rischio (`P1`, dipendenze già validate)**:
    - `IDEA-14` (Corsia `M` — Selettore Scenario Operativo *Fonte Esterna/Destrutturata* vs *Pentest Strutturato*, con aggancio automatico al Fattore IV Req. 20);

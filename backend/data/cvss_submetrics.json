@@ -1281,7 +1281,7 @@
                     "question_id": "xss_cookie_flags",
                     "relation": "verify",
                     "option_labels": [],
-                    "reason": "Verificare se i cookie sensibili sono protetti da HttpOnly e Secure."
+                    "reason": "Verificare se i cookie sensibili sono protetti da HttpOnly / LocalStorage."
                   }
                 ],
                 "countermeasures": [
@@ -1781,11 +1781,9 @@
                   },
                   {
                     "question_id": "cloud_encryption",
-                    "relation": "already_considered",
-                    "option_labels": [
-                      "Nessuna Cifratura"
-                    ],
-                    "reason": "L'aggravante su Confidentiality (C) è già riflessa dalla selezione C:H in 1. Profilazione & CVSS."
+                    "relation": "verify",
+                    "reason": "Verificare la cifratura at-rest sui dati sensibili: in assenza di cifratura viene amplificato il requisito di Confidenzialità (C).",
+                    "option_labels": []
                   },
                   {
                     "question_id": "xss_cookie_flags",
@@ -1849,11 +1847,9 @@
                   },
                   {
                     "question_id": "cloud_encryption",
-                    "relation": "already_considered",
-                    "option_labels": [
-                      "Nessuna Cifratura"
-                    ],
-                    "reason": "L'aggravante su Confidentiality (C) è già inclusa in C:H in 1. Profilazione & CVSS."
+                    "relation": "verify",
+                    "reason": "Verificare la cifratura at-rest sui dati sensibili: in assenza di cifratura viene amplificato il requisito di Confidenzialità (C).",
+                    "option_labels": []
                   },
                   {
                     "question_id": "xss_cookie_flags",
@@ -1917,11 +1913,9 @@
                   },
                   {
                     "question_id": "cloud_encryption",
-                    "relation": "already_considered",
-                    "option_labels": [
-                      "Nessuna Cifratura"
-                    ],
-                    "reason": "L'aggravante su Confidentiality (C) è già inclusa in C:H in 1. Profilazione & CVSS."
+                    "relation": "verify",
+                    "reason": "Verificare la cifratura at-rest sui dati sensibili: in assenza di cifratura viene amplificato il requisito di Confidenzialità (C).",
+                    "option_labels": []
                   },
                   {
                     "question_id": "xss_cookie_flags",
@@ -3494,7 +3488,7 @@
             "question_id": "xss_cookie_flags",
             "relation": "verify",
             "option_labels": [],
-            "reason": "Verificare se i cookie sensibili sono protetti da HttpOnly e Secure."
+            "reason": "Verificare se i cookie sensibili sono protetti da HttpOnly / LocalStorage."
           }
         ],
         "countermeasures": [
@@ -3836,11 +3830,9 @@
           },
           {
             "question_id": "cloud_encryption",
-            "relation": "already_considered",
-            "option_labels": [
-              "Nessuna Cifratura"
-            ],
-            "reason": "L'aggravante su Confidentiality (C) è già riflessa dalla selezione C:H in 1. Profilazione & CVSS."
+            "relation": "verify",
+            "reason": "Verificare la cifratura at-rest sui dati sensibili: in assenza di cifratura viene amplificato il requisito di Confidenzialità (C).",
+            "option_labels": []
           },
           {
             "question_id": "xss_cookie_flags",
@@ -3904,11 +3896,9 @@
           },
           {
             "question_id": "cloud_encryption",
-            "relation": "already_considered",
-            "option_labels": [
-              "Nessuna Cifratura"
-            ],
-            "reason": "L'aggravante su Confidentiality (C) è già inclusa in C:H in 1. Profilazione & CVSS."
+            "relation": "verify",
+            "reason": "Verificare la cifratura at-rest sui dati sensibili: in assenza di cifratura viene amplificato il requisito di Confidenzialità (C).",
+            "option_labels": []
           },
           {
             "question_id": "xss_cookie_flags",
@@ -3972,11 +3962,9 @@
           },
           {
             "question_id": "cloud_encryption",
-            "relation": "already_considered",
-            "option_labels": [
-              "Nessuna Cifratura"
-            ],
-            "reason": "L'aggravante su Confidentiality (C) è già inclusa in C:H in 1. Profilazione & CVSS."
+            "relation": "verify",
+            "reason": "Verificare la cifratura at-rest sui dati sensibili: in assenza di cifratura viene amplificato il requisito di Confidenzialità (C).",
+            "option_labels": []
           },
           {
             "question_id": "xss_cookie_flags",
@@ -5401,7 +5389,7 @@
             "question_id": "xss_cookie_flags",
             "relation": "verify",
             "option_labels": [],
-            "reason": "Verificare se i cookie sensibili sono protetti da HttpOnly e Secure."
+            "reason": "Verificare se i cookie sensibili sono protetti da HttpOnly / LocalStorage."
           }
         ],
         "countermeasures": [
@@ -5743,11 +5731,9 @@
           },
           {
             "question_id": "cloud_encryption",
-            "relation": "already_considered",
-            "option_labels": [
-              "Nessuna Cifratura"
-            ],
-            "reason": "L'aggravante su Confidentiality (C) è già riflessa dalla selezione C:H in 1. Profilazione & CVSS."
+            "relation": "verify",
+            "reason": "Verificare la cifratura at-rest sui dati sensibili: in assenza di cifratura viene amplificato il requisito di Confidenzialità (C).",
+            "option_labels": []
           },
           {
             "question_id": "xss_cookie_flags",
@@ -5811,11 +5797,9 @@
           },
           {
             "question_id": "cloud_encryption",
-            "relation": "already_considered",
-            "option_labels": [
-              "Nessuna Cifratura"
-            ],
-            "reason": "L'aggravante su Confidentiality (C) è già inclusa in C:H in 1. Profilazione & CVSS."
+            "relation": "verify",
+            "reason": "Verificare la cifratura at-rest sui dati sensibili: in assenza di cifratura viene amplificato il requisito di Confidenzialità (C).",
+            "option_labels": []
           },
           {
             "question_id": "xss_cookie_flags",
@@ -5879,11 +5863,9 @@
           },
           {
             "question_id": "cloud_encryption",
-            "relation": "already_considered",
-            "option_labels": [
-              "Nessuna Cifratura"
-            ],
-            "reason": "L'aggravante su Confidentiality (C) è già inclusa in C:H in 1. Profilazione & CVSS."
+            "relation": "verify",
+            "reason": "Verificare la cifratura at-rest sui dati sensibili: in assenza di cifratura viene amplificato il requisito di Confidenzialità (C).",
+            "option_labels": []
           },
           {
             "question_id": "xss_cookie_flags",

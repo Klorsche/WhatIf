@@ -18,7 +18,9 @@
 | **Regole Coerenza Cross-Tab & Giustificazioni** (Tab 1↔2↔3) | `backend/data/coherence_rules.json` | ~15 KB |
 | **Contesto Asset** (System/Data Mapping base) | `backend/data/context_questions.json` | ~11 KB |
 | **Catalogo Vulnerabilità ServiceNow** | `backend/data/sn_vul_app_vul_entry_cleaned.json` | **2 MB — MAI leggere per intero!** Usa script/grep |
-| **Interfaccia Web & Verbale Markdown / Note AVIT** (Vue 3 / PrimeVue / Tailwind) | `frontend/src/App.vue`, `frontend/src/components/CoherenceWarningBox.vue` | `App.vue` **120 KB** — usa ricerche mirate/range di righe |
+| **Interfaccia Web — Shell & Header** (Vue 3 / PrimeVue / Tailwind) | `frontend/src/App.vue`, `frontend/src/components/TriageHeader.vue` | Shell snella (~100 righe) + Header Priority-First & Tab Bar |
+| **Interfaccia Web — Tab Funzionali** | `frontend/src/components/Tab1CvssProfile.vue`, `Tab2TriageQuestions.vue`, `Tab3Countermeasures.vue`, `Tab4SummaryReport.vue`, `CoherenceWarningBox.vue` | 1 componente dedicato per Tab + box alert coerenza (`IDEA-19`) |
+| **Frontend — Composables & Formattatori** | `frontend/src/composables/useTriageState.js`, `useTriageApi.js`, `useCoherence.js`, `useReportGenerator.js`, `frontend/src/utils/triageFormatters.js` | Stato reattivo, API/debounce `120 ms`, coerenza, Verbale/Note AVIT, helper puri |
 | **Suite Test Automatici Backend** (`TC-*`) | `backend/api/tests.py` | **136 KB** — cerca per `TC-` o classe di test |
 | **Backlog Idee Attive / Archivio Validate** | `docs/IDEAS_BACKLOG.md` / `docs/archive/IDEAS_DONE.md` | Non leggere `archive/` salvo necessità storica |
 | **Test List Vivente QA** | `docs/QA_TEST_LIST.md` | **42 KB** — leggi solo le sezioni pertinenti |

@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "description": "Matrice di Priority a 6 livelli e Risk SLA (Req. 20 - 2LoD, L. 90/2024 ACN). Single Source of Truth per engine.py: nessun livello/SLA hardcoded nel codice.",
+    "description": "Matrice di Priority a 6 livelli e Risk SLA (Policy 2LoD, L. 90/2024 ACN). Single Source of Truth per engine.py: nessun livello/SLA hardcoded nel codice.",
     "policy": "Rischio TECNICO. Non usa ITW, attack chain o criticità business (competenza di altra funzione aziendale): questi campi sono solo informativi nel Verbale.",
     "version": "1.0"
   },
