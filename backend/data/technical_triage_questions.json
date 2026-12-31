@@ -552,6 +552,399 @@
         }
       ]
     },
+    "csrf": {
+      "name": "Cross-Site Request Forgery (CSRF) & Richieste State-Changing",
+      "allow_threat_fallback": false,
+      "match_keywords": ["csrf", "cross-site request forgery", "cross site request forgery", "cwe-352"],
+      "description": "Richieste che modificano lo stato forgiate da un sito terzo sfruttando le credenziali della vittima. L'impatto dipende da come viaggiano le credenziali (cookie ambientale vs header esplicito) e dalla criticità dell'azione forgiabile.",
+      "questions": [
+        {
+          "id": "csrf_credential_transport",
+          "title": "Trasporto delle Credenziali sulle Richieste State-Changing (Cookie Ambientale vs Header Esplicito)",
+          "question_to_ask": "Le richieste che modificano lo stato sono autenticate solo da un cookie inviato automaticamente dal browser, oppure da un header esplicito (Bearer / header custom) o da un body JSON che impone il preflight CORS con origini consentite ristrette?",
+          "analyst_guidance": "Non ripete i flag Secure/SameSite dei cookie di sessione (verificati nella domanda dedicata alla sessione per i finding di autenticazione). Qui conta se un sito terzo può realmente forgiare la richiesta: con Bearer, header custom o Content-Type application/json con CORS restrittivo il browser blocca la richiesta cross-origin prima che parta. Scegli 'Cookie di Sessione Inviato Automaticamente dal Browser' se anche un solo endpoint state-changing accetta cookie di sessione con form-urlencoded, text/plain, multipart o metodo GET. L'assenza di credenziali proprie dell'attaccante e la necessità che la vittima compia un'azione sono già riflesse in 1. Profilazione & CVSS.",
+          "options": [
+            {
+              "label": "Header Esplicito (Bearer / Custom) o JSON con Preflight CORS Restrittivo",
+              "posture": "Mitigante",
+              "details": "Il browser non allega credenziali ambientali: una richiesta forgiata da un sito terzo non risulta autenticata oppure viene bloccata dal preflight CORS.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MAC": "H" },
+                "justification": "L'assenza di credenziali inviate automaticamente e il preflight CORS restrittivo rendono la forgiatura cross-origin non banale, incidendo su Attack Complexity (AC) senza toccare Privileges Required (PR) né User Interaction (UI), già rappresentati in 1. Profilazione & CVSS."
+              }
+            },
+            {
+              "label": "Cookie di Sessione Inviato Automaticamente dal Browser",
+              "posture": "Neutro",
+              "details": "L'autenticazione si basa su cookie ambientali: la protezione dipende solo da token anti-CSRF e dalla policy cross-site del cookie già oggetto del finding.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": {},
+                "justification": "Postura neutra: modello di autenticazione standard coerente con il profilo base del finding."
+              }
+            }
+          ]
+        },
+        {
+          "id": "csrf_action_criticality",
+          "title": "Criticità dell'Azione Forgiabile e Conferma Step-Up",
+          "question_to_ask": "L'azione che l'attaccante può far eseguire alla vittima è critica (cambio credenziali o e-mail, MFA, pagamenti, assegnazione di privilegi, cancellazione di dati) ed è eseguita senza una conferma aggiuntiva (re-autenticazione, OTP, conferma out-of-band)?",
+          "analyst_guidance": "Il CSRF eredita solo i privilegi della vittima: l'impatto reale dipende da cosa può fare l'azione forgiabile. La modifica di una preferenza cosmetica non è paragonabile a un cambio e-mail seguito da reset password (Account Takeover). Una conferma step-up verificata lato server su tutte le azioni critiche impedisce di completare l'azione forgiata: verifica che non sia aggirabile (es. parametro opzionale o endpoint alternativo senza conferma).",
+          "options": [
+            {
+              "label": "Azione Critica Eseguibile senza Conferma Aggiuntiva (Credenziali, Pagamenti, Privilegi)",
+              "posture": "Aggravante",
+              "details": "Una singola richiesta forgiata consente Account Takeover, movimento di denaro o escalation di privilegi.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MI": "H" },
+                "justification": "La possibilità di modificare credenziali, privilegi o disposizioni economiche senza conferma amplifica l'impatto su Integrity (I) oltre il profilo base."
+              }
+            },
+            {
+              "label": "Azione di Modifica Ordinaria con Impatto Limitato al Profilo Utente",
+              "posture": "Neutro",
+              "details": "La richiesta forgiata altera dati ordinari dell'utente senza effetti a catena su credenziali, denaro o privilegi.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": {},
+                "justification": "Postura neutra: impatto dell'azione forgiabile coerente con il profilo base del finding."
+              }
+            },
+            {
+              "label": "Solo Azioni Non Critiche o Protette da Step-Up Verificato (Re-Autenticazione / OTP)",
+              "posture": "Mitigante",
+              "details": "Le azioni sensibili richiedono una conferma che l'attaccante non può forgiare: la richiesta forgiata può alterare solo dati non critici.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MI": "L" },
+                "justification": "La conferma step-up verificata sulle azioni critiche limita ciò che una richiesta forgiata può alterare, riducendo l'impatto su Integrity (I)."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "idor": {
+      "name": "IDOR & Broken Access Control (Autorizzazione a Livello di Oggetto)",
+      "allow_threat_fallback": false,
+      "match_keywords": ["idor", "insecure direct object reference", "direct object reference", "broken access control", "missing access control", "lack of access control", "direct url access", "cwe-639"],
+      "description": "Controlli di autorizzazione assenti o aggirabili su oggetti e funzioni. L'impatto dipende dalla non-enumerabilità degli identificatori e dal perimetro di dati o azioni raggiungibile dopo la violazione.",
+      "questions": [
+        {
+          "id": "idor_object_id_entropy",
+          "title": "Non-Enumerabilità degli Identificatori degli Oggetti",
+          "exclude_cwes": ["CWE-284", "CWE-862", "CWE-266", "CWE-269"],
+          "exclude_keywords": ["direct url access", "missing access control", "lack of access control", "broken access control"],
+          "question_to_ask": "Gli identificatori degli oggetti (ID ordine, utente, documento) sono token opachi non predicibili (UUIDv4 o valori casuali ad alta entropia) e non vengono esposti né resi enumerabili da altre API, liste, e-mail, URL o log?",
+          "analyst_guidance": "Un UUID non è una forma di autorizzazione: se l'ID di una vittima è ottenibile da un'altra risposta API, da un link condiviso, da un log o da una ricerca, l'IDOR resta pienamente sfruttabile. Seleziona la risposta mitigante solo dopo aver verificato con gli sviluppatori che nessun endpoint restituisce o consente di enumerare ID di altri utenti. Gli accessi a funzioni privilegiate senza alcun identificatore di oggetto (pannelli o azioni amministrative) non sono pertinenti a questa domanda.",
+          "options": [
+            {
+              "label": "ID Opachi Non Predicibili e Non Enumerabili (Verificato)",
+              "posture": "Mitigante",
+              "details": "L'attaccante non può indovinare né recuperare gli ID di altri utenti: gli serve un canale di leakage separato per ottenerli.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MAC": "H" },
+                "justification": "L'entropia dell'identificatore e l'assenza di canali di enumerazione obbligano l'attaccante a un passaggio preliminare di recupero degli ID, innalzando Attack Complexity (AC) senza ridurre i dati raggiunti."
+              }
+            },
+            {
+              "label": "ID Sequenziali, Prevedibili o Ottenibili da Altre Chiamate",
+              "posture": "Neutro",
+              "details": "Gli identificatori sono enumerabili o recuperabili da altri endpoint, link o log.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": {},
+                "justification": "Postura neutra: identificatori enumerabili o recuperabili, coerente con il profilo base del finding."
+              }
+            }
+          ]
+        },
+        {
+          "id": "idor_blast_radius",
+          "title": "Raggio d'Azione dell'Autorizzazione Violata (Intra-Tenant vs Cross-Tenant)",
+          "question_to_ask": "Quale perimetro di dati o azioni diventa raggiungibile violando il controllo di autorizzazione: solo metadati minori dello stesso perimetro (intra-tenant), oppure dati e azioni di altri clienti o tenant, in particolare dati personali o finanziari su larga scala?",
+          "analyst_guidance": "Non ripete la domanda su chi può ottenere un account (provisioning) né quella sulla raggiungibilità di rete. Qui conta cosa si ottiene dopo aver superato l'autorizzazione e quanto è esteso il perimetro enumerabile. Un accesso cross-tenant a dati personali o finanziari di massa è un data breach potenzialmente notificabile; l'accesso a metadati non sensibili dello stesso perimetro ha un impatto molto più contenuto.",
+          "options": [
+            {
+              "label": "Cross-Tenant con Dati Personali o Finanziari di Massa",
+              "posture": "Aggravante",
+              "details": "L'attaccante può leggere o alterare dati di altri clienti in modo massivo, con possibili obblighi di notifica al Garante.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MC": "H", "CR": "H" },
+                "justification": "La violazione dell'isolamento tra tenant su dati regolamentati massimizza l'impatto su Confidentiality (C) e la criticità dei dati."
+              }
+            },
+            {
+              "label": "Cross-Utente nello Stesso Tenant su Dati Ordinari",
+              "posture": "Neutro",
+              "details": "L'attaccante raggiunge i dati di altri utenti dello stesso perimetro, con sensibilità ordinaria.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": {},
+                "justification": "Postura neutra: perimetro e sensibilità dei dati coerenti con il profilo base del finding."
+              }
+            },
+            {
+              "label": "Solo Metadati Minori o Risorse Non Sensibili dello Stesso Perimetro",
+              "posture": "Mitigante",
+              "details": "L'accesso indebito è confinato a metadati non sensibili o a risorse dello stesso perimetro (intra-tenant) senza dati personali o finanziari.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MC": "L", "CR": "L" },
+                "justification": "L'accesso confinato a metadati non sensibili dello stesso perimetro riduce l'impatto su Confidentiality (C) e la criticità dei dati."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "rce": {
+      "name": "Command Injection, Deserializzazione & Remote Code Execution (RCE)",
+      "allow_threat_fallback": false,
+      "match_keywords": ["command injection", "remote command execution", "remote code execution", "code injection", "deserialization", "object injection", "server-side template injection", "ssti", "file types not restricted", "cwe-78", "cwe-94", "cwe-502", "cwe-1336"],
+      "description": "Esecuzione di comandi o codice arbitrario sul server. L'impatto dipende dai privilegi e dal confinamento del processo vulnerabile e da ciò che è raggiungibile dopo la compromissione.",
+      "questions": [
+        {
+          "id": "rce_runtime_confinement",
+          "title": "Privilegi e Confinamento del Processo Vulnerabile (Root / Container / Sandbox)",
+          "question_to_ask": "Con quali privilegi gira il processo in cui avviene l'esecuzione di codice: root/amministratore o container privilegiato con accesso all'host, utente non privilegiato, oppure runtime confinato e verificato (distroless senza shell, seccomp/AppArmor, filesystem read-only)?",
+          "analyst_guidance": "L'esecuzione di codice come utente non privilegiato resta una compromissione completa dell'applicazione e NON alza i privilegi richiesti all'attaccante (che spesso non deve nemmeno autenticarsi): non selezionare la risposta mitigante solo perché il processo è non-root. Il confinamento incide su cosa l'attaccante può fare dopo l'esecuzione: root o container privilegiato consente di uscire dal componente vulnerabile (Scope), mentre un runtime realmente privo di shell e binari, con syscall filtrate, rende il payload praticamente non eseguibile. Richiedi evidenza (re-test del pentester o configurazione verificata), non la sola intenzione architetturale.",
+          "options": [
+            {
+              "label": "Root / Container Privilegiato con Accesso all'Host",
+              "posture": "Aggravante",
+              "details": "L'esecuzione di codice consente di compromettere l'host o altri container oltre il componente vulnerabile.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MS": "C" },
+                "justification": "Privilegi di root o accesso all'host estendono l'impatto oltre il componente vulnerabile su Scope (S)."
+              }
+            },
+            {
+              "label": "Processo Non-Root senza Confinamento Verificato",
+              "posture": "Neutro",
+              "details": "L'attaccante esegue codice con i privilegi dell'applicazione: compromissione completa del servizio.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": {},
+                "justification": "Postura neutra: un processo non privilegiato non riduce la gravità dell'esecuzione di codice remota."
+              }
+            },
+            {
+              "label": "Runtime Confinato e Verificato (Distroless / Senza Shell / Seccomp / FS Read-Only)",
+              "posture": "Mitigante",
+              "details": "Il payload non trova shell né binari utili e le syscall sono filtrate: lo sfruttamento richiede tecniche avanzate.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MAC": "H" },
+                "justification": "Il confinamento verificato del runtime innalza Attack Complexity (AC) senza sovrascrivere eventuali estensioni di Scope (S) dovute a segreti o rete interna raggiungibile, e senza intervenire su Privileges Required (PR)."
+              }
+            }
+          ]
+        },
+        {
+          "id": "rce_post_exploitation_reach",
+          "title": "Segreti, Dati e Raggiungibilità Interna dal Processo Compromesso",
+          "question_to_ask": "Dal processo compromesso sono raggiungibili segreti cloud o credenziali (ruolo IAM, variabili d'ambiente, token), dati persistenti e altri sistemi interni, oppure è un worker effimero isolato senza segreti, dati né rete interna?",
+          "analyst_guidance": "Valuta il blast radius dopo la compromissione, non la facilità di sfruttamento. Un worker effimero di sola elaborazione senza credenziali né connettività interna limita il danno; un'applicazione con ruolo cloud, credenziali di database nell'ambiente o rete piatta consente movimento laterale. Un solo punto debole (es. una variabile d'ambiente con una credenziale) basta per scartare la risposta mitigante.",
+          "options": [
+            {
+              "label": "Segreti Cloud / Credenziali Accessibili e Rete Interna Raggiungibile (Movimento Laterale)",
+              "posture": "Aggravante",
+              "details": "Il codice eseguito può sottrarre credenziali e muoversi verso altri sistemi interni.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MS": "C", "MC": "H" },
+                "justification": "Credenziali accessibili e rete interna raggiungibile estendono l'impatto ad altri sistemi su Scope (S) e Confidentiality (C)."
+              }
+            },
+            {
+              "label": "Accesso ai Soli Dati e Servizi dell'Applicazione Compromessa",
+              "posture": "Neutro",
+              "details": "L'attaccante raggiunge i dati e le risorse dell'applicazione vulnerabile senza ulteriori pivot noti.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": {},
+                "justification": "Postura neutra: raggio d'azione coerente con il profilo base del finding."
+              }
+            },
+            {
+              "label": "Worker Effimero Isolato senza Segreti, Dati Persistenti né Rete Interna",
+              "posture": "Mitigante",
+              "details": "Il processo non detiene credenziali, non accede a dati persistenti e non raggiunge sistemi interni: il danno è confinato a un'istanza usa e getta.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MC": "L", "MI": "L" },
+                "justification": "L'assenza di segreti, dati persistenti e raggiungibilità interna limita ciò che il codice eseguito può leggere o alterare, riducendo l'impatto su Confidentiality (C) e Integrity (I)."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "tls_crypto": {
+      "name": "TLS, Crittografia in Transito & Certificati",
+      "allow_threat_fallback": false,
+      "match_keywords": ["weak tls", "tls configuration", "ssl/tls certificate issues", "perfect forward secrecy", "cypher suite", "cipher suite", "public key length", "certificate pinning", "ocsp", "http strict transport security", "hsts", "mixed https and http", "clear text data transmission", "unencrypted service", "cwe-295", "cwe-326"],
+      "description": "Canali di trasporto con crittografia debole, assente o mal configurata. L'impatto dipende da dove termina il canale debole e dalla sensibilità dei dati che vi transitano.",
+      "questions": [
+        {
+          "id": "tls_weak_channel_scope",
+          "title": "Tratta in cui Termina il Canale Debole (Esposta vs Backend Interno Isolato)",
+          "exclude_keywords": ["public key length", "online certificate status protocol", "ocsp", "certificate pinning", "http strict transport security", "hsts", "mixed https and http"],
+          "question_to_ask": "Il canale con TLS debole o assente è la tratta esposta verso client e reti non fidate, oppure solo un salto backend interno e isolato dietro una terminazione TLS esterna già conforme (versioni e cipher moderne)?",
+          "analyst_guidance": "Verifica con l'Ingegneria dove termina davvero il TLS: se un client o un partner raggiunge direttamente il servizio debole, scegli la risposta neutra. La risposta mitigante vale solo per un salto interno (es. bilanciatore verso backend) raggiungibile esclusivamente da un segmento di rete dedicato e non condiviso, mentre l'endpoint verso l'esterno è già conforme. Non selezionarla se esistono altri client interni non fidati o reti piatte. I finding crittografici puramente offline (lunghezza chiave, pinning, stapling OCSP) o sul canale browser (HSTS, contenuti misti) non sono pertinenti a questa domanda.",
+          "options": [
+            {
+              "label": "Solo Tratta Backend Interna Isolata dietro Terminazione TLS Esterna Conforme",
+              "posture": "Mitigante",
+              "details": "Per intercettare il traffico debole l'attaccante deve già trovarsi nel segmento di rete interno dedicato.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MAV": "A" },
+                "justification": "Il canale debole è raggiungibile solo da un segmento interno isolato, restringendo la posizione di rete richiesta all'attaccante su Attack Vector (AV) senza alterare l'Attack Complexity (AC) già intrinseca al finding."
+              }
+            },
+            {
+              "label": "Tratta Esposta verso Client, Partner o Reti Non Fidate",
+              "posture": "Neutro",
+              "details": "Il canale debole è raggiungibile da posizioni di rete esterne o non fidate.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": {},
+                "justification": "Postura neutra: il canale debole è raggiungibile da posizioni di rete coerenti con il profilo base del finding."
+              }
+            }
+          ]
+        },
+        {
+          "id": "tls_channel_data_sensitivity",
+          "title": "Sensibilità dei Dati e delle Sessioni sul Canale",
+          "question_to_ask": "Sul canale con crittografia debole o assente transitano credenziali, token di sessione o dati personali e finanziari, oppure solo contenuti pubblici non sensibili?",
+          "analyst_guidance": "L'impatto di un TLS debole dipende da cosa si può intercettare o alterare. Credenziali, cookie o token di sessione e dati personali rendono l'intercettazione critica; contenuti pubblici statici hanno un impatto contenuto. Se lo stesso canale serve anche area riservata o API autenticate, non selezionare la risposta mitigante.",
+          "options": [
+            {
+              "label": "Credenziali, Token di Sessione o Dati Personali/Finanziari sul Canale",
+              "posture": "Aggravante",
+              "details": "L'intercettazione espone credenziali, sessioni o dati regolamentati.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "CR": "H" },
+                "justification": "La presenza di dati sensibili sul canale amplifica la criticità dei dati esposti su Confidentiality (C)."
+              }
+            },
+            {
+              "label": "Dati Applicativi Ordinari non Regolamentati",
+              "posture": "Neutro",
+              "details": "Sul canale transitano dati applicativi ordinari senza credenziali né dati regolamentati.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": {},
+                "justification": "Postura neutra: sensibilità dei dati sul canale coerente con il profilo base del finding."
+              }
+            },
+            {
+              "label": "Solo Contenuti Pubblici Non Sensibili (Nessuna Sessione né Credenziale)",
+              "posture": "Mitigante",
+              "details": "Il canale serve solo contenuti pubblici statici: l'intercettazione non espone informazioni riservate.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MC": "L", "CR": "L" },
+                "justification": "L'assenza di dati sensibili sul canale riduce l'impatto su Confidentiality (C) e la criticità dei dati."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "secrets_storage": {
+      "name": "Secrets, Credenziali & Archiviazione di Dati Sensibili",
+      "allow_threat_fallback": false,
+      "match_keywords": ["hardcoded secrets", "secrets in plain text", "insecure secrets storage", "reused secrets", "secrets leaked", "secret information displayed", "secrets in url", "exposed google api key", "insecure data storage", "user information storage", "missing application-level encryption", "production data leakage", "cwe-798"],
+      "description": "Segreti, credenziali o dati sensibili esposti o archiviati in modo non sicuro. L'impatto dipende dalla validità, dal perimetro e dai privilegi del segreto e dal punto di esposizione dell'artefatto.",
+      "questions": [
+        {
+          "id": "secrets_validity_privileges",
+          "title": "Validità, Perimetro e Privilegi del Segreto o Dato Esposto",
+          "question_to_ask": "Il segreto o il dato esposto è già stato revocato o appartiene a un ambiente di test isolato con dati fittizi, oppure è una credenziale attiva di produzione (con quali privilegi e su quanti sistemi)?",
+          "analyst_guidance": "Non verificare la raggiungibilità HTTP del servizio che ospita l'artefatto: un segreto esposto è sfruttabile ovunque sia utilizzabile, indipendentemente da proxy o gateway. Conta la validità (revocato o ruotato vs ancora attivo), il perimetro (singolo sistema vs più sistemi o ambienti) e i privilegi concessi (sola lettura vs amministrativi). Per i dati esposti (non credenziali) conta se sono reali o sintetici. Verifica la revoca effettiva, non l'intenzione: una credenziale 'da ruotare' è ancora attiva.",
+          "options": [
+            {
+              "label": "Credenziale Attiva di Produzione con Privilegi Elevati o Valida su Più Sistemi",
+              "posture": "Aggravante",
+              "details": "La credenziale concede accesso amministrativo o è riutilizzabile su più sistemi e ambienti con pieno impatto su riservatezza e integrità.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MC": "H", "MI": "H" },
+                "justification": "Privilegi elevati o validità su più sistemi massimizzano l'impatto su Confidentiality (C) e Integrity (I)."
+              }
+            },
+            {
+              "label": "Credenziale o Dato Attivo con Privilegi Standard su un Singolo Sistema",
+              "posture": "Neutro",
+              "details": "Il segreto è valido, con privilegi ordinari e limitato a un solo sistema.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": {},
+                "justification": "Postura neutra: validità e perimetro del segreto coerenti con il profilo base del finding."
+              }
+            },
+            {
+              "label": "Segreto Revocato / Ambiente di Test Isolato senza Dati Reali",
+              "posture": "Mitigante",
+              "details": "La revoca è stata verificata oppure l'artefatto appartiene a un ambiente di test isolato con soli dati fittizi.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MC": "L", "MI": "L" },
+                "justification": "La revoca effettiva o l'isolamento in un ambiente con soli dati fittizi riducono l'impatto residuo su Confidentiality (C) e Integrity (I)."
+              }
+            }
+          ]
+        },
+        {
+          "id": "secrets_exposure_point",
+          "title": "Punto di Esposizione dell'Artefatto (Pubblico o Distribuito vs Repository Interno)",
+          "question_to_ask": "Dove è esposto l'artefatto che contiene il segreto o il dato: in un canale pubblico o distribuito a terzi (repository pubblico, app client, bundle web, pacchetto o firmware distribuito, risposta HTTP), oppure solo in un repository o storage interno ad accesso autenticato e ristretto?",
+          "analyst_guidance": "Qui conta chi può ottenere l'artefatto, non se il servizio è dietro proxy o WAF. Gli artefatti pubblicati o distribuiti sono già nelle mani di chiunque; un repository privato aziendale o uno storage interno richiede già un account aziendale o un accesso alla rete interna. Seleziona la risposta mitigante solo se l'accesso è ristretto a pochi utenti autorizzati e l'artefatto non è mai stato distribuito né copiato altrove (build, log, backup).",
+          "options": [
+            {
+              "label": "Artefatto Pubblico o Distribuito a Terzi (Repository Pubblico, App Client, Bundle, Firmware)",
+              "posture": "Aggravante",
+              "details": "L'artefatto è ottenibile da chiunque senza account né accesso locale.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MAV": "N", "MPR": "N" },
+                "justification": "L'artefatto è ottenibile da chiunque senza account né accesso locale, incidendo su Attack Vector (AV) e Privileges Required (PR)."
+              }
+            },
+            {
+              "label": "Esposizione Interna Aziendale con Accesso Autenticato Ampio",
+              "posture": "Neutro",
+              "details": "L'artefatto è accessibile al personale aziendale autenticato, senza distribuzione a terzi.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": {},
+                "justification": "Postura neutra: punto di esposizione coerente con il profilo base del finding."
+              }
+            },
+            {
+              "label": "Accesso Ristretto a Pochi Utenti Autorizzati e Artefatto Non Distribuito",
+              "posture": "Mitigante",
+              "details": "L'artefatto risiede solo in un repository privato o host interno con accesso nominale ristretto e non è mai stato distribuito.",
+              "linked_countermeasures": [],
+              "triage_cvss_impact": {
+                "modified_metrics": { "MPR": "L" },
+                "justification": "L'accesso all'artefatto richiede un account già autorizzato, incidendo su Privileges Required (PR)."
+              }
+            }
+          ]
+        }
+      ]
+    },
     "generic": {
       "name": "Verifica Tecnica Generale di Triage",
       "match_keywords": [],

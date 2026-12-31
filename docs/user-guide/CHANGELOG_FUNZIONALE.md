@@ -4,6 +4,20 @@
 
 ---
 
+## `IDEA-09` — Espansione Famiglie Domande Triage in Tab 2: CSRF, IDOR, RCE, TLS, Secrets *(Validata)*
+
+### Cosa è stato migliorato (in parole semplici)
+- **5 nuove famiglie tecniche dedicate in `2. Domande Triage Ingegneria`**: 38 vulnerabilità del catalogo ServiceNow escono dal profilo generico e ricevono domande mirate ad alto valore decisionale (2 domande per famiglia, 10 nuove domande totali, portando il catalogo da 6 a **11 famiglie** e da 17 a **27 domande**):
+  - **CSRF & Richieste State-Changing** (4 finding, incluso *Cookie Without SameSite Attribute*): trasporto credenziali cross-origin (cookie ambientale vs header esplicito / JSON con preflight CORS restrittivo) e criticità dell'azione forgiabile / conferma step-up.
+  - **IDOR & Broken Access Control** (6 finding): non-enumerabilità degli identificatori (attiva solo sui finding con object ID, esclusa automaticamente sui finding di pura autorizzazione funzionale) e raggio d'azione intra-tenant vs cross-tenant.
+  - **Command Injection, Deserializzazione & RCE** (5 finding): privilegi e confinamento verificato del runtime (root/host vs non-root vs distroless/no-shell/seccomp) e raggiungibilità post-exploitation (segreti cloud/movimento laterale vs worker effimero isolato).
+  - **TLS, Crittografia in Transito & Certificati** (11 finding): tratta in cui termina il canale debole (esclusa automaticamente su finding crittografici offline o browser come chiave corta, pinning, OCSP, HSTS, mixed content) e sensibilità dei dati sul canale.
+  - **Secrets, Credenziali & Archiviazione Dati Sensibili** (12 finding): validità/privilegi del segreto o dato esposto e punto di esposizione dell'artefatto (pubblico/distribuito vs accesso interno ristretto).
+- **13 nuove regole di coerenza Cross-Tab (`COH-R01E..R07C`, `COH-F15..F17`, totale 64 regole)**: segnalano disallineamenti tra `1. Profilazione & CVSS` e `2. Domande Triage Ingegneria` su Confidenzialità, Integrità, Privilegi Richiesti e Vettore d'Attacco, oltre a 3 nuove **Contraddizioni col Finding** su CSRF, risorse di altri clienti e segreti riutilizzati / dati di produzione esposti.
+- **Zero cannibalizzazione e Gate `08-security-architect` recepito**: tutte le famiglie esistenti (`auth_session`, `cloud_misconfig`, `xss`, `sqli`, `ssrf`) restano invariate; sul confinamento RCE il mitigante agisce solo sulla complessità d'attacco senza annullare eventuali estensioni di Scope dovute a segreti/rete raggiungibili.
+
+---
+
 ## `IDEA-20` — Pertinenza Autorevole Tab 2 & Tab 3: "Vere Incoerenze" vs "Fuori Contesto" *(Validata)*
 
 ### Cosa è stato migliorato (in parole semplici)

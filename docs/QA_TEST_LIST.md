@@ -203,10 +203,22 @@
 
 ---
 
+## 8. Espansione Famiglie Domande Triage Tab 2 (`IDEA-09` — `TC-IDEA09-*`)
+
+| ID | Requisito / Origine | Descrizione & Precondizioni / Input | Risultato Atteso | Automazione | Stato |
+|---|---|---|---|---|---|
+| `TC-IDEA09-01` | `IDEA-09` (Routing 284 record) | Verifica ordine famiglie prima di `generic`, `allow_threat_fallback=False` sulle 5 nuove famiglie e matrice di migrazione sui 284 record (`csrf=4`, `idor=6`, `rce=5`, `tls_crypto=11`, `secrets_storage=12`, `generic=163`). | Zero cannibalizzazione di `auth_session` (60), `cloud_misconfig` (8), `xss` (11), `sqli` (2), `ssrf` (2); `Cookie Without Secure Flag` resta `generic`, `SameSite` → `csrf`. | `Auto` | `PASS` |
+| `TC-IDEA09-02` | `IDEA-09` (Pertinenza & Esclusioni) | Verifica esclusioni chirurgiche `idor_object_id_entropy` (2/6 pertinenti, 4 BAC esclusi), `tls_weak_channel_scope` (6/11 pertinenti, 5 offline/browser esclusi) e regressione `D1` (`gen_reachability` esclusa su `Hardcoded Secrets`). | Tutti i conteggi e le esclusioni corrispondono; `gen_reachability` su `Hardcoded Secrets` resta `0.0`. | `Auto` | `PASS` |
+| `TC-IDEA09-03` | `IDEA-09` (Priority Req. 20 & Gate `08`) | Verifica `rce` non-root (`P1`), `rce` confinato (`MAC:H` → floor `P3`, zero `COH-R09A`), non-regressione Gate 08 (`rce_runtime_confinement` Mitigante + `rce_post_exploitation_reach` Aggravante preserva `MS:C`, score `9.0 Critical`), `idor` `MAC:H` → `P3`, `tls` `MAV:A` → `P3`, `Exposed Google API Key` (`MC:H, MI:H`, no `MS:C`) → `P1`, zero `MPR`/`MUI` in `csrf`. | Tutti i floor Req. 20 e i vincoli FIRST CVSS v3.1 rispettati. | `Auto` | `PASS` |
+| `TC-IDEA09-04` | `IDEA-09` (Coerenza `COH-R*`) | Verifica regole `COH-R01E/F`, `COH-R02B/C`, `COH-R03E/E-LOW/F`, `COH-R05C/D`, `COH-R07C` e flag `reduces_risk_warning` sulle 5 nuove famiglie. | Ogni regola scatta solo sulle metriche/opzioni attese con `reduces_risk_warning` corretto. | `Auto` | `PASS` |
+| `TC-IDEA09-05` | `IDEA-09` (`finding_contradiction` `COH-F15..F17`) | Verifica `COH-F15` (CSRF / CSRF Token Misconfiguration), `COH-F16` (Resources related with other customers), `COH-F17` (Reused Secrets / Production Data Leakage) e non-attivazione sugli altri record della stessa famiglia. | Scattano con `reduces_risk_warning=True` solo sui finding target; zero falsi positivi sui record non target. | `Auto` | `PASS` |
+
+---
+
 ## Comandi di Verifica Docker (per Orchestratore)
 
 ```powershell
-# 1. Suite automatica Django (96 test: TC-DATA-01..10, TC-ENG-01..13, TC-PRI-01..26, TC-COH-*, TC-PERT-01..10, TC-API-01..07, TC-MATCH-01..05, TC-UI-07..13, TC-SEC-03)
+# 1. Suite automatica Django (103 test: TC-DATA-01..10, TC-ENG-01..13, TC-PRI-01..26, TC-COH-*, TC-PERT-01..11, TC-IDEA09-01..05, TC-API-01..07, TC-MATCH-01..05, TC-UI-07..13, TC-SEC-03)
 docker compose exec -T backend python manage.py test api -v 2
 
 # 2. Verifica compilazione frontend Vite / Vue 3 (include verifica build TC-UI-06..13)

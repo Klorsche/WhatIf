@@ -21,6 +21,7 @@
 | `IDEA-20` | **Pertinenza Autorevole Tab 2 & Tab 3 vs Security Issue**: separazione "Vere Incoerenze" vs "Fuori Contesto" (`G1..G11`) + 21 regole *Contraddizione col Finding* (`COH-F01..F14`) | `P1` | `Validata` |
 | `IDEA-11` | **Refactor Modulare di `App.vue`**: shell snella (~100 righe), componenti dedicati per Header e Tab 1..4, composables (`useTriageState`, `useTriageApi`, `useCoherence`, `useReportGenerator`) e helper puri | `P2` | `Validata` |
 | `IDEA-21` | **Ricalibrazione Modello di Rischio, Coerenza Cross-Tab & Catalogo** (Audit Security Architect: `COH-R03C/D`, `COH-R01C/D`, `COH-F02E`, split cookie `HttpOnly` vs `Secure/SameSite`, `intrinsic_ac`, `UI:R` su 4 record) | `P1` | `Validata` |
+| `IDEA-09` | **Espansione Famiglie Domande Triage Tab 2 (100% Data-Driven)**: 5 nuove famiglie (`csrf`, `idor`, `rce`, `tls_crypto`, `secrets_storage`), 10 domande, 13 regole `COH-R*/F*` e suite `TC-IDEA09-01..05` | `P2` | `Validata` |
 
 ---
 
@@ -128,3 +129,12 @@
   1. **Coerenza Cross-Tab (`coherence_rules.json`)**: aggiunte `COH-R03C` (`PR:N ↔ Area Riservata`, `reduces_risk_warning: true`), `COH-R03D` (`PR:N ↔ Richiede Autenticazione Standard`), `COH-R01C` (`C:N/L ↔ xss_cookie_flags LocalStorage/senza HttpOnly`), `COH-R01D` (`C:N/L ↔ cloud_encryption Nessuna Cifratura`), `COH-F02E` (double counting `Missing MFA / CWE-308 ↔ Nessun MFA`); estesa `COH-R09A` con `CTRL-HARDENING`; allineata `COH-F01` alla nuova label `"HttpOnly Attivo (Sessione protetta da lettura JS)"`.
   2. **Domande Triage & Tassonomia (`technical_triage_questions.json`, `cvss_submetrics.json`)**: `xss_cookie_flags` focalizzata su `HttpOnly / LocalStorage` (nuova opzione neutra `0.0`, `"html injection"` escluso, guidance `fetch()`/`XHR`); nuova domanda separata `auth_cookie_transport_samesite` in `auth_session` per `Secure` e `SameSite` (esclusa su XSS/SQLi/SSRF); `cloud_encryption[Nessuna Cifratura]` cambiata da `MC:H` a `CR:H` (inerte su `C:N`, aggiornate le 3 voci `C:H` in `cvss_submetrics.json`).
   3. **Motore, Catalogo ServiceNow & UI (`engine.py`, `sn_vul_app_vul_entry_cleaned.json`)**: `intrinsic_ac = base_metrics["AC"]` in `compute_priority()`; correzione `UI:N → UI:R` (e `cvss_base_score` ricalcolato con `CVSS3`) sui 4 record `DOM Based Cross-Site Scripting`, `CORS Configuration`, `Insecure Cross-Domain Policy`, `Overly Permissive Flash Cross-domain Policy`; banner informativo non bloccante per vettori `0.0` non profilati in `Tab1CvssProfile.vue` e `Tab4SummaryReport.vue`.
+
+---
+
+### `IDEA-09` — Espansione Famiglie Domande Triage Tab 2: CSRF, IDOR, RCE, TLS, Secrets
+- **Origine**: Roadmap Onda 0 (31/12/2026) — valorizzare il motore di pertinenza `IDEA-20` con 5 nuove famiglie dedicate 100% data-driven (zero modifiche a `engine.py`, Vue e `cvss_submetrics.json`).
+- **Cosa è stato realizzato**:
+  1. **5 nuove famiglie in `backend/data/technical_triage_questions.json`** (`allow_threat_fallback: false`, posizionate prima di `generic`; catalogo portato a **11 famiglie / 27 domande / 73 opzioni**): `csrf` (4 record), `idor` (6 record, con esclusioni `idor_object_id_entropy` sui 4 finding BAC senza object ID), `rce` (5 record), `tls_crypto` (11 record, con esclusioni `tls_weak_channel_scope` sui 5 finding offline/browser), `secrets_storage` (12 record, preservando fix `D1` su `Hardcoded Secrets`). Zero cannibalizzazione sulle famiglie preesistenti (`auth_session=60`, `cloud_misconfig=8`, `xss=11`, `sqli=2`, `ssrf=2`; `generic` da 201 a 163).
+  2. **13 nuove regole in `backend/data/coherence_rules.json`** (totale **64 regole**): `COH-R01E/F`, `COH-R02B/C`, `COH-R03E/E-LOW/F`, `COH-R05C/D`, `COH-R07C` e 3 nuove contraddizioni dirette col finding (`COH-F15` CSRF, `COH-F16` cross-customer IDOR, `COH-F17` Reused Secrets / Production Data Leakage).
+  3. **Gate `08-security-architect` & Test (`backend/api/tests.py`)**: recepita ricalibrazione bloccante su `rce_runtime_confinement` (rimosso `MS:U` così da preservare `MS:C` in combo con `rce_post_exploitation_reach`, `9.0 Critical` / `P3`) e osservazione B2 (`tls_channel_data_sensitivity` in `COH-R01E/F`); suite `TC-IDEA09-01..05` verde (`103/103` test Django + build Vite OK).

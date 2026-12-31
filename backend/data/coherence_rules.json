@@ -1195,6 +1195,355 @@
       "message": "La vulnerabilità segnala proprio credenziali di default/hardcoded/riutilizzate, login root diretto o eccesso di account privilegiati, ma in Tab 3 è attivo {cms} (vaulting/rotazione/JIT). Se le credenziali o gli account segnalati non sono gestiti dal PAM, disattiva il controllo in Tab 3; se invece lo sono, verifica un Falso Positivo / copertura parziale.",
       "avit_summary": "Contraddizione diretta tra il finding (credenziali statiche/default/root o eccesso privilegiati) e l'attivazione di {cms} in Tab 3",
       "audit_detail": "Finding (Static/Default/Root/Excessive Privileged Credentials) ↔ Tab 3 ({cm_ids})"
+    },
+    {
+      "id": "COH-R01E",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "C",
+      "when": {
+        "base_metric": { "metric": "C", "values": ["N"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "idor_blast_radius",
+            "option_labels": ["Cross-Tenant con Dati Personali o Finanziari di Massa"]
+          },
+          {
+            "question_id": "rce_post_exploitation_reach",
+            "option_labels": ["Segreti Cloud / Credenziali Accessibili e Rete Interna Raggiungibile (Movimento Laterale)"]
+          },
+          {
+            "question_id": "secrets_validity_privileges",
+            "option_labels": ["Credenziale Attiva di Produzione con Privilegi Elevati o Valida su Più Sistemi"]
+          },
+          {
+            "question_id": "tls_channel_data_sensitivity",
+            "option_labels": ["Credenziali, Token di Sessione o Dati Personali/Finanziari sul Canale"]
+          }
+        ]
+      },
+      "title": "Impatto su Confidenzialità nullo in 1. Profilazione & CVSS vs esposizione dati/credenziali in 2. Domande Triage Ingegneria",
+      "message": "In 1. Profilazione & CVSS hai indicato nessun impatto sulla Confidenzialità, ma in 2. Domande Triage Ingegneria hai confermato esposizione massiva di dati o credenziali attive di produzione. Verifica e aggiorna la Confidenzialità in 1. Profilazione & CVSS.",
+      "avit_summary": "Divergenza tra profilo base di confidenzialità (nessun impatto) e conferma in triage di esposizione dati sensibili o credenziali di produzione",
+      "audit_detail": "1. Profilazione & CVSS (Confidenzialità=None) ↔ 2. Domande Triage Ingegneria (esposizione dati/credenziali)"
+    },
+    {
+      "id": "COH-R01F",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "medium",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "C",
+      "when": {
+        "base_metric": { "metric": "C", "values": ["L"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "idor_blast_radius",
+            "option_labels": ["Cross-Tenant con Dati Personali o Finanziari di Massa"]
+          },
+          {
+            "question_id": "rce_post_exploitation_reach",
+            "option_labels": ["Segreti Cloud / Credenziali Accessibili e Rete Interna Raggiungibile (Movimento Laterale)"]
+          },
+          {
+            "question_id": "secrets_validity_privileges",
+            "option_labels": ["Credenziale Attiva di Produzione con Privilegi Elevati o Valida su Più Sistemi"]
+          },
+          {
+            "question_id": "tls_channel_data_sensitivity",
+            "option_labels": ["Credenziali, Token di Sessione o Dati Personali/Finanziari sul Canale"]
+          }
+        ]
+      },
+      "title": "Confidenzialità Bassa in 1. Profilazione & CVSS vs dati critici/credenziali in 2. Domande Triage Ingegneria",
+      "message": "In 1. Profilazione & CVSS la Confidenzialità è classificata come Bassa, mentre in 2. Domande Triage Ingegneria risultano esposti dati regolamentati di massa o credenziali attive di produzione. Valuta di aggiornare la Confidenzialità in 1. Profilazione & CVSS.",
+      "avit_summary": "Divergenza tra profilo base di confidenzialità (bassa) e conferma in triage di esposizione dati regolamentati o credenziali attive di produzione",
+      "audit_detail": "1. Profilazione & CVSS (Confidenzialità=Low) ↔ 2. Domande Triage Ingegneria (esposizione dati/credenziali)"
+    },
+    {
+      "id": "COH-R02B",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "info",
+      "reduces_risk_warning": true,
+      "target_tab": 1,
+      "target_metric": "C",
+      "when": {
+        "base_metric": {
+          "metric": "C",
+          "values": ["H"],
+          "source": "base",
+          "require_profile_modified": true
+        },
+        "triage_answers_any": [
+          {
+            "question_id": "idor_blast_radius",
+            "option_labels": ["Solo Metadati Minori o Risorse Non Sensibili dello Stesso Perimetro"]
+          },
+          {
+            "question_id": "rce_post_exploitation_reach",
+            "option_labels": ["Worker Effimero Isolato senza Segreti, Dati Persistenti né Rete Interna"]
+          },
+          {
+            "question_id": "secrets_validity_privileges",
+            "option_labels": ["Segreto Revocato / Ambiente di Test Isolato senza Dati Reali"]
+          },
+          {
+            "question_id": "tls_channel_data_sensitivity",
+            "option_labels": ["Solo Contenuti Pubblici Non Sensibili (Nessuna Sessione né Credenziale)"]
+          }
+        ]
+      },
+      "title": "Confidenzialità Alta profilata in 1. Profilazione & CVSS vs dati non sensibili/revocati in 2. Domande Triage Ingegneria",
+      "message": "Hai profilato la Confidenzialità ad Alta in 1. Profilazione & CVSS, ma in 2. Domande Triage Ingegneria hai selezionato un'opzione che riduce l'esposizione a soli dati pubblici, metadati minori, worker effimero o segreti revocati. Allinea la Confidenzialità in 1. Profilazione & CVSS oppure rivedi la risposta in 2. Domande Triage Ingegneria.",
+      "avit_summary": "Divergenza tra confidenzialità alta profilata manualmente e risposta di triage mitigante su dati non sensibili, worker isolato o segreto revocato",
+      "audit_detail": "1. Profilazione & CVSS (Confidenzialità=High modificato) ↔ 2. Domande Triage Ingegneria (mitigante su riservatezza)"
+    },
+    {
+      "id": "COH-R02C",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "info",
+      "reduces_risk_warning": true,
+      "target_tab": 1,
+      "target_metric": "I",
+      "when": {
+        "base_metric": {
+          "metric": "I",
+          "values": ["H"],
+          "source": "base",
+          "require_profile_modified": true
+        },
+        "triage_answers_any": [
+          {
+            "question_id": "csrf_action_criticality",
+            "option_labels": ["Solo Azioni Non Critiche o Protette da Step-Up Verificato (Re-Autenticazione / OTP)"]
+          },
+          {
+            "question_id": "rce_post_exploitation_reach",
+            "option_labels": ["Worker Effimero Isolato senza Segreti, Dati Persistenti né Rete Interna"]
+          },
+          {
+            "question_id": "secrets_validity_privileges",
+            "option_labels": ["Segreto Revocato / Ambiente di Test Isolato senza Dati Reali"]
+          }
+        ]
+      },
+      "title": "Integrità Alta profilata in 1. Profilazione & CVSS vs impatto limitato in 2. Domande Triage Ingegneria",
+      "message": "Hai profilato l'Integrità ad Alta in 1. Profilazione & CVSS, ma in 2. Domande Triage Ingegneria hai selezionato un'opzione che riduce l'impatto di modifica (step-up su azioni critiche, worker effimero isolato o segreto revocato). Allinea l'Integrità in 1. Profilazione & CVSS oppure rivedi la risposta in 2. Domande Triage Ingegneria.",
+      "avit_summary": "Divergenza tra integrità alta profilata manualmente e risposta di triage mitigante su impatto di modifica limitato",
+      "audit_detail": "1. Profilazione & CVSS (Integrità=High modificato) ↔ 2. Domande Triage Ingegneria (mitigante su integrità)"
+    },
+    {
+      "id": "COH-R03E",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "PR",
+      "question_id": "secrets_exposure_point",
+      "when": {
+        "base_metric": { "metric": "PR", "values": ["H"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "secrets_exposure_point",
+            "option_labels": ["Artefatto Pubblico o Distribuito a Terzi (Repository Pubblico, App Client, Bundle, Firmware)"]
+          }
+        ]
+      },
+      "title": "Privilegi Elevati richiesti in 1. Profilazione & CVSS vs artefatto pubblico/distribuito in 2. Domande Triage Ingegneria",
+      "message": "In 1. Profilazione & CVSS hai indicato privilegi elevati richiesti, ma in 2. Domande Triage Ingegneria hai dichiarato che l'artefatto con il segreto è pubblico o distribuito a terzi senza account. Ricontrolla Privilegi Richiesti in 1. Profilazione & CVSS.",
+      "avit_summary": "Divergenza tra privilegi elevati richiesti nel profilo base e conferma in triage di artefatto pubblico o distribuito a terzi",
+      "audit_detail": "1. Profilazione & CVSS (Privilegi Richiesti=High) ↔ 2. Domande Triage Ingegneria (secrets_exposure_point: Artefatto Pubblico/Distribuito)"
+    },
+    {
+      "id": "COH-R03E-LOW",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "medium",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "PR",
+      "question_id": "secrets_exposure_point",
+      "when": {
+        "base_metric": { "metric": "PR", "values": ["L"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "secrets_exposure_point",
+            "option_labels": ["Artefatto Pubblico o Distribuito a Terzi (Repository Pubblico, App Client, Bundle, Firmware)"]
+          }
+        ]
+      },
+      "title": "Autenticazione Standard in 1. Profilazione & CVSS vs artefatto pubblico/distribuito in 2. Domande Triage Ingegneria",
+      "message": "In 1. Profilazione & CVSS risultano richiesti privilegi base, ma in 2. Domande Triage Ingegneria hai indicato che l'artefatto è pubblico o distribuito a terzi senza autenticazione. Verifica Privilegi Richiesti in 1. Profilazione & CVSS.",
+      "avit_summary": "Divergenza tra autenticazione richiesta nel profilo base e conferma in triage di artefatto pubblico o distribuito a terzi",
+      "audit_detail": "1. Profilazione & CVSS (Privilegi Richiesti=Low) ↔ 2. Domande Triage Ingegneria (secrets_exposure_point: Artefatto Pubblico/Distribuito)"
+    },
+    {
+      "id": "COH-R03F",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 1,
+      "target_metric": "PR",
+      "question_id": "secrets_exposure_point",
+      "when": {
+        "base_metric": { "metric": "PR", "values": ["N"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "secrets_exposure_point",
+            "option_labels": ["Accesso Ristretto a Pochi Utenti Autorizzati e Artefatto Non Distribuito"]
+          }
+        ]
+      },
+      "title": "Nessun privilegio richiesto in 1. Profilazione & CVSS vs accesso ristretto in 2. Domande Triage Ingegneria",
+      "message": "In 1. Profilazione & CVSS la vulnerabilità non richiede autenticazione, ma in 2. Domande Triage Ingegneria hai indicato che l'artefatto risiede in un perimetro ristretto a pochi utenti autorizzati e non è distribuito. Allinea Privilegi Richiesti in 1. Profilazione & CVSS oppure rivedi la risposta in 2. Domande Triage Ingegneria.",
+      "avit_summary": "Divergenza tra assenza di autenticazione richiesta nel profilo base e dichiarazione in triage di accesso ristretto a pochi utenti autorizzati",
+      "audit_detail": "1. Profilazione & CVSS (Privilegi Richiesti=None) ↔ 2. Domande Triage Ingegneria (secrets_exposure_point: Accesso Ristretto)"
+    },
+    {
+      "id": "COH-R05C",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "AV",
+      "question_id": "secrets_exposure_point",
+      "when": {
+        "base_metric": { "metric": "AV", "values": ["L", "P"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "secrets_exposure_point",
+            "option_labels": ["Artefatto Pubblico o Distribuito a Terzi (Repository Pubblico, App Client, Bundle, Firmware)"]
+          }
+        ]
+      },
+      "title": "Vettore Locale/Fisico in 1. Profilazione & CVSS vs artefatto pubblico/distribuito in 2. Domande Triage Ingegneria",
+      "message": "In 1. Profilazione & CVSS il vettore d'attacco è Locale o Fisico, ma in 2. Domande Triage Ingegneria hai indicato che l'artefatto con il segreto è pubblico o distribuito a terzi via rete. Ricontrolla Vettore d'Attacco in 1. Profilazione & CVSS.",
+      "avit_summary": "Divergenza tra vettore locale o fisico nel profilo base e conferma in triage di artefatto pubblico o distribuito a terzi",
+      "audit_detail": "1. Profilazione & CVSS (Vettore d'Attacco=Local/Physical) ↔ 2. Domande Triage Ingegneria (secrets_exposure_point: Artefatto Pubblico/Distribuito)"
+    },
+    {
+      "id": "COH-R05D",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "medium",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "AV",
+      "question_id": "secrets_exposure_point",
+      "when": {
+        "base_metric": { "metric": "AV", "values": ["A"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "secrets_exposure_point",
+            "option_labels": ["Artefatto Pubblico o Distribuito a Terzi (Repository Pubblico, App Client, Bundle, Firmware)"]
+          }
+        ]
+      },
+      "title": "Rete Adiacente/Interna in 1. Profilazione & CVSS vs artefatto pubblico/distribuito in 2. Domande Triage Ingegneria",
+      "message": "In 1. Profilazione & CVSS il vettore d'attacco è limitato a rete interna/adiacente, ma in 2. Domande Triage Ingegneria hai dichiarato che l'artefatto è pubblico o distribuito a terzi. Verifica Vettore d'Attacco in 1. Profilazione & CVSS.",
+      "avit_summary": "Divergenza tra vettore di rete adiacente nel profilo base e conferma in triage di artefatto pubblico o distribuito a terzi",
+      "audit_detail": "1. Profilazione & CVSS (Vettore d'Attacco=Adjacent) ↔ 2. Domande Triage Ingegneria (secrets_exposure_point: Artefatto Pubblico/Distribuito)"
+    },
+    {
+      "id": "COH-R07C",
+      "scope": "tab1_tab2",
+      "tabs": [1, 2],
+      "severity": "high",
+      "reduces_risk_warning": false,
+      "target_tab": 1,
+      "target_metric": "I",
+      "when": {
+        "base_metric": { "metric": "I", "values": ["N"], "source": "base" },
+        "triage_answers_any": [
+          {
+            "question_id": "csrf_action_criticality",
+            "option_labels": ["Azione Critica Eseguibile senza Conferma Aggiuntiva (Credenziali, Pagamenti, Privilegi)"]
+          },
+          {
+            "question_id": "secrets_validity_privileges",
+            "option_labels": ["Credenziale Attiva di Produzione con Privilegi Elevati o Valida su Più Sistemi"]
+          }
+        ]
+      },
+      "title": "Impatto su Integrità nullo in 1. Profilazione & CVSS vs modifica critica/privilegi elevati in 2. Domande Triage Ingegneria",
+      "message": "In 1. Profilazione & CVSS hai indicato nessun impatto sull'Integrità, ma in 2. Domande Triage Ingegneria hai confermato azioni critiche forgiabili senza conferma o credenziali attive di produzione con privilegi elevati. Verifica e aggiorna l'Integrità in 1. Profilazione & CVSS.",
+      "avit_summary": "Divergenza tra profilo base di integrità (nessun impatto) e conferma in triage di azioni critiche forgiabili o credenziali privilegiate attive",
+      "audit_detail": "1. Profilazione & CVSS (Integrità=None) ↔ 2. Domande Triage Ingegneria (azione critica CSRF o credenziale privilegiata attiva)"
+    },
+    {
+      "id": "COH-F15",
+      "scope": "finding_contradiction",
+      "tabs": [2],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 2,
+      "question_id": "csrf_credential_transport",
+      "when": {
+        "finding_keywords_any": ["cross-site request forgery", "csrf token misconfiguration"],
+        "triage_answers_any": [
+          {
+            "question_id": "csrf_credential_transport",
+            "option_labels": ["Header Esplicito (Bearer / Custom) o JSON con Preflight CORS Restrittivo"]
+          }
+        ]
+      },
+      "title": "Contraddizione diretta col finding: CSRF confermato vs trasporto credenziali non forgiabile",
+      "message": "La vulnerabilità segnala una CSRF o una misconfigurazione del token anti-CSRF, ma in 2. Domande Triage Ingegneria hai indicato che tutte le richieste state-changing usano header esplicito o JSON con preflight CORS restrittivo. Se l'endpoint segnalato è realmente protetto così, valuta un Falso Positivo o documenta il perimetro parziale.",
+      "avit_summary": "Contraddizione diretta tra il finding CSRF e la dichiarazione in triage di autenticazione esclusivamente tramite header esplicito o preflight CORS restrittivo",
+      "audit_detail": "Finding (CSRF / CSRF Token Misconfiguration) ↔ 2. Domande Triage Ingegneria (csrf_credential_transport: Header Esplicito / CORS Restrittivo)"
+    },
+    {
+      "id": "COH-F16",
+      "scope": "finding_contradiction",
+      "tabs": [2],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 2,
+      "question_id": "idor_blast_radius",
+      "when": {
+        "finding_keywords_any": ["resources related with other customers"],
+        "triage_answers_any": [
+          {
+            "question_id": "idor_blast_radius",
+            "option_labels": ["Solo Metadati Minori o Risorse Non Sensibili dello Stesso Perimetro"]
+          }
+        ]
+      },
+      "title": "Contraddizione diretta col finding: risorse di altri clienti vs solo metadati dello stesso perimetro",
+      "message": "La vulnerabilità segnala l'accesso a risorse appartenenti ad altri clienti, ma in 2. Domande Triage Ingegneria hai indicato un impatto limitato a metadati minori dello stesso perimetro (intra-tenant). Verifica con Ingegneria/Pentester se l'isolamento tra clienti è stato ripristinato o rivedi la risposta.",
+      "avit_summary": "Contraddizione diretta tra il finding (accesso a risorse di altri clienti) e la dichiarazione in triage di esposizione limitata allo stesso perimetro",
+      "audit_detail": "Finding (Resources related with other customers) ↔ 2. Domande Triage Ingegneria (idor_blast_radius: Solo Metadati Stesso Perimetro)"
+    },
+    {
+      "id": "COH-F17",
+      "scope": "finding_contradiction",
+      "tabs": [2],
+      "severity": "high",
+      "reduces_risk_warning": true,
+      "target_tab": 2,
+      "question_id": "secrets_validity_privileges",
+      "when": {
+        "finding_keywords_any": ["reused secrets", "production data leakage"],
+        "triage_answers_any": [
+          {
+            "question_id": "secrets_validity_privileges",
+            "option_labels": ["Segreto Revocato / Ambiente di Test Isolato senza Dati Reali"]
+          }
+        ]
+      },
+      "title": "Contraddizione diretta col finding: segreti riutilizzati o dati di produzione esposti vs segreto revocato/test isolato",
+      "message": "La vulnerabilità segnala segreti riutilizzati o esposizione di dati reali di produzione, ma in 2. Domande Triage Ingegneria hai indicato che il segreto è revocato o l'ambiente contiene solo dati fittizi. Se la bonifica è già stata verificata, valuta la chiusura/re-test oppure rimuovi la mitigazione.",
+      "avit_summary": "Contraddizione diretta tra il finding (segreti riutilizzati o dati reali di produzione esposti) e la dichiarazione in triage di segreto revocato o ambiente di test senza dati reali",
+      "audit_detail": "Finding (Reused Secrets / Production Data Leakage) ↔ 2. Domande Triage Ingegneria (secrets_validity_privileges: Segreto Revocato / Test Isolato)"
     }
   ]
 }

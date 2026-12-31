@@ -458,7 +458,7 @@ class DataIntegrityTests(SimpleTestCase):
 
         cm_by_id = {cm["id"]: cm for cm in cm_list}
         families = tq_data.get("families", {})
-        self.assertEqual(len(families), 6)
+        self.assertEqual(len(families), 11)
 
         total_questions = 0
         total_options = 0
@@ -524,8 +524,8 @@ class DataIntegrityTests(SimpleTestCase):
                         self.assertEqual(linked, [], f"Neutro option {qid}/{opt.get('label')} must have empty linked_countermeasures")
                         self.assertEqual(mods, {}, f"Neutro option {qid}/{opt.get('label')} must have empty modified_metrics")
 
-        self.assertEqual(total_questions, 17)
-        self.assertEqual(total_options, 46)
+        self.assertEqual(total_questions, 27)
+        self.assertEqual(total_options, 73)
 
     def test_fastweb_cvss_submetrics_idea16_schema_isolation_and_hygiene(self):
         """TC-DATA-09: Validate IDEA-16 cvss_submetrics.json counts, isolation, exact ServiceNow labels, referential integrity, and lexical hygiene."""
@@ -3632,7 +3632,7 @@ class CoherenceRulesTestCase(SimpleTestCase):
         self.assertTrue(any(p.get("requires_free_text") for p in presets))
 
         rules = cfg.get("rules", [])
-        self.assertEqual(len(rules), 51)
+        self.assertEqual(len(rules), 64)
         seen_ids = set()
         valid_base_metrics = set(REQUIRED_BASE_METRICS)
         valid_scopes = {"tab1_tab2", "tab1_tab3", "tab2_tab3", "finding_contradiction"}
@@ -4130,7 +4130,7 @@ class AuthoritativePertinenceTests(SimpleTestCase):
         self.assertEqual(body["catalog_vector"], sqli["cvss_vector"])
         self.assertEqual(body["resolved_triage_family"], "sqli")
         self.assertEqual(len(body["countermeasure_pertinence"]), 17)
-        self.assertEqual(len(body["triage_question_pertinence"]), 17)
+        self.assertEqual(len(body["triage_question_pertinence"]), 27)
 
         # 3. Unknown vulnerability_id -> HTTP 400 (fail-closed)
         resp_400_id = self.client.post(
@@ -4554,6 +4554,340 @@ class AuthoritativePertinenceTests(SimpleTestCase):
         )
         self.assertNotEqual(res_dom["action_priority"], "P1 - Emergency")
         self.assertEqual(res_dom["action_priority"], "P4 - High")
+
+
+class Idea09TriageFamiliesTests(SimpleTestCase):
+    """IDEA-09: 5 new Tab 2 triage families (csrf, idor, rce, tls_crypto, secrets_storage) — routing, pertinence, Priority Req. 20, coherence."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        idx = load_vulnerability_catalog_index()
+        cls.records = idx["records"]
+        cls.by_title = {r["id"]: r for r in cls.records}
+
+    def _vuln(self, title):
+        self.assertIn(title, self.by_title, f"Missing catalog record {title!r}")
+        return self.by_title[title]
+
+    def _vid(self, rec):
+        return rec.get("sys_id") or rec["id"]
+
+    def test_routing_matrix_zero_cannibalization_and_ordering(self):
+        """TC-IDEA09-01: 284-record routing counts, zero cannibalization of existing families, allow_threat_fallback=False, ordering before generic."""
+        with (DATA_DIR / "technical_triage_questions.json").open("r", encoding="utf-8") as f:
+            tq_data = json.load(f)
+        families = tq_data["families"]
+        fam_order = list(families.keys())
+        new_fams = ["csrf", "idor", "rce", "tls_crypto", "secrets_storage"]
+        self.assertEqual(
+            fam_order,
+            ["xss", "sqli", "ssrf", "auth_session", "cloud_misconfig", *new_fams, "generic"],
+        )
+        for nf in new_fams:
+            self.assertIs(families[nf].get("allow_threat_fallback"), False, f"{nf} must set allow_threat_fallback=False")
+
+        counts = {}
+        for rec in self.records:
+            fam = resolve_triage_family(rec)
+            counts[fam] = counts.get(fam, 0) + 1
+
+        self.assertEqual(len(self.records), 284)
+        self.assertEqual(
+            counts,
+            {
+                "auth_session": 60,
+                "cloud_misconfig": 8,
+                "xss": 11,
+                "sqli": 2,
+                "ssrf": 2,
+                "csrf": 4,
+                "idor": 6,
+                "rce": 5,
+                "tls_crypto": 11,
+                "secrets_storage": 12,
+                "generic": 163,
+            },
+        )
+
+        # Spot-check boundary records
+        self.assertEqual(resolve_triage_family(self._vuln("Cookie Without SameSite Attribute")), "csrf")
+        self.assertEqual(resolve_triage_family(self._vuln("Cookie Without Secure Flag")), "generic")
+        self.assertEqual(resolve_triage_family(self._vuln("Cookie Without HttpOnly Attribute")), "xss")
+        self.assertEqual(resolve_triage_family(self._vuln("Mail Functionality Could be Abused")), "generic")
+        self.assertEqual(resolve_triage_family(self._vuln("Uploaded File Types Not Restricted")), "rce")
+        self.assertEqual(resolve_triage_family(self._vuln("Missing MFA for Privileged Cloud Accounts")), "auth_session")
+        self.assertEqual(resolve_triage_family(self._vuln("Publicly Accessible S3 Bucket")), "cloud_misconfig")
+
+    def test_pertinence_exclusions_and_d1_preservation(self):
+        """TC-IDEA09-02: Pertinence guards on idor_object_id_entropy (2/6), tls_weak_channel_scope (6/11), and D1 gen_reachability exclusion on Hardcoded Secrets."""
+        cm_map = load_countermeasures_map()
+        tq_map = load_triage_questions_map()
+
+        idor_pert, idor_excl = [], []
+        tls_pert, tls_excl = [], []
+        for rec in self.records:
+            fam = resolve_triage_family(rec)
+            m = parse_vector_to_dict(rec["cvss_vector"])
+            cm_p = evaluate_all_countermeasures_pertinence(cm_map, rec, m, m)
+            if fam == "idor":
+                ev = evaluate_all_triage_questions_pertinence(tq_map, rec, m, m, fam, cm_p)["idor_object_id_entropy"]
+                (idor_pert if ev["is_pertinent"] else idor_excl).append(rec["id"])
+            elif fam == "tls_crypto":
+                ev = evaluate_all_triage_questions_pertinence(tq_map, rec, m, m, fam, cm_p)["tls_weak_channel_scope"]
+                (tls_pert if ev["is_pertinent"] else tls_excl).append(rec["id"])
+
+        self.assertEqual(len(idor_pert), 2)
+        self.assertEqual(len(idor_excl), 4)
+        self.assertIn("Insecure Direct Object Reference", idor_pert)
+        self.assertIn("Direct URL Access", idor_excl)
+        self.assertIn("Broken Access Controls", idor_excl)
+
+        self.assertEqual(len(tls_pert), 6)
+        self.assertEqual(len(tls_excl), 5)
+        self.assertIn("Weak TLS Configuration (Weak SSL/TLS Protocol, Cipher Suites, Parameters, etc.)", tls_pert)
+        self.assertIn("Deprecated Public Key Length", tls_excl)
+        self.assertIn("HTTP Strict Transport Security (HSTS) Header Not Used", tls_excl)
+
+        # D1 regression: Hardcoded Secrets in secrets_storage still excludes gen_reachability
+        hc = self._vuln("Hardcoded Secrets")
+        self.assertEqual(resolve_triage_family(hc), "secrets_storage")
+        res_hc = calculate_real_risk(
+            hc["cvss_vector"],
+            [],
+            {"gen_reachability": {"label": "Dietro Reverse Proxy / Gateway con Normalizzazione"}},
+            priority_context={"asset_type": "corporate", "exposure": "public"},
+            vulnerability_id=self._vid(hc),
+        )
+        self.assertEqual(res_hc["triage_question_pertinence"]["gen_reachability"]["status"], PERTINENCE_EXCLUDED)
+        self.assertEqual(res_hc["real_risk_score"], res_hc["original_score"])
+
+    def test_priority_req20_and_anti_over_mitigation_guards(self):
+        """TC-IDEA09-03: Priority Req. 20 behavior across RCE, IDOR, TLS, Secrets, and CSRF guardrails."""
+        ctx_pub = {"asset_type": "corporate", "exposure": "public"}
+
+        # 1. RCE: non-root is Neutro (stays P1); verified confinement -> P3 floor (never P4, no COH-R09A)
+        rce = self._vuln("OS Command Injection")
+        res_rce_neut = calculate_real_risk(
+            rce["cvss_vector"],
+            [],
+            {"rce_runtime_confinement": "Processo Non-Root senza Confinamento Verificato"},
+            priority_context=ctx_pub,
+            vulnerability_id=self._vid(rce),
+        )
+        self.assertEqual(res_rce_neut["priority_final"]["code"], "P1")
+        self.assertEqual(res_rce_neut["real_risk_score"], res_rce_neut["original_score"])
+
+        res_rce_conf = calculate_real_risk(
+            rce["cvss_vector"],
+            [],
+            {"rce_runtime_confinement": "Runtime Confinato e Verificato (Distroless / Senza Shell / Seccomp / FS Read-Only)"},
+            priority_context=ctx_pub,
+            vulnerability_id=self._vid(rce),
+        )
+        self.assertEqual(res_rce_conf["priority_final"]["code"], "P3")
+        self.assertNotIn("COH-R09A", [w["id"] for w in res_rce_conf["coherence_warnings"]])
+
+        # Gate 08 non-regression: rce_runtime_confinement Mitigante (MAC:H) must NOT cancel MS:C from rce_post_exploitation_reach Aggravante
+        deser = self._vuln("Insecure Deserialization")
+        res_rce_combo = calculate_real_risk(
+            deser["cvss_vector"],
+            [],
+            {
+                "rce_runtime_confinement": "Runtime Confinato e Verificato (Distroless / Senza Shell / Seccomp / FS Read-Only)",
+                "rce_post_exploitation_reach": "Segreti Cloud / Credenziali Accessibili e Rete Interna Raggiungibile (Movimento Laterale)",
+            },
+            priority_context=ctx_pub,
+            vulnerability_id=self._vid(deser),
+        )
+        self.assertIn("/MS:C", res_rce_combo["modified_vector"])
+        self.assertIn("/MAC:H", res_rce_combo["modified_vector"])
+        self.assertEqual(res_rce_combo["real_risk_score"], 9.0)
+        self.assertEqual(res_rce_combo["severity_rating"], "Critical")
+        self.assertEqual(res_rce_combo["priority_final"]["code"], "P3")
+
+        # 2. IDOR: MAC:H verified opaque IDs -> P1 to P3 floor
+        idor = self._vuln("Insecure Direct Object Reference")
+        res_idor_id = calculate_real_risk(
+            idor["cvss_vector"],
+            [],
+            {"idor_object_id_entropy": "ID Opachi Non Predicibili e Non Enumerabili (Verificato)"},
+            priority_context=ctx_pub,
+            vulnerability_id=self._vid(idor),
+        )
+        self.assertEqual(res_idor_id["priority_final"]["code"], "P3")
+
+        # 3. TLS: backend-only weak channel (MAV:A) -> P1 to P3
+        tls = self._vuln("Weak TLS Configuration (Weak SSL/TLS Protocol, Cipher Suites, Parameters, etc.)")
+        res_tls_int = calculate_real_risk(
+            tls["cvss_vector"],
+            [],
+            {"tls_weak_channel_scope": "Solo Tratta Backend Interna Isolata dietro Terminazione TLS Esterna Conforme"},
+            priority_context=ctx_pub,
+            vulnerability_id=self._vid(tls),
+        )
+        self.assertEqual(res_tls_int["priority_final"]["code"], "P3")
+
+        # 4. Secrets: Exposed Google API Key + active prod high-priv secret (MC:H, MI:H, no MS:C) -> P1 (9.1, not 10.0)
+        gkey = self._vuln("Exposed Google API Key")
+        res_gkey = calculate_real_risk(
+            gkey["cvss_vector"],
+            [],
+            {"secrets_validity_privileges": "Credenziale Attiva di Produzione con Privilegi Elevati o Valida su Più Sistemi"},
+            priority_context=ctx_pub,
+            vulnerability_id=self._vid(gkey),
+        )
+        self.assertEqual(res_gkey["priority_final"]["code"], "P1")
+        self.assertNotIn("/MS:C", res_gkey["aggravated_vector"])
+        self.assertLess(res_gkey["aggravated_score"], 10.0)
+
+        # 5. CSRF: no option modifies MPR or MUI
+        tq_map = load_triage_questions_map()
+        for qid in ("csrf_credential_transport", "csrf_action_criticality"):
+            for opt in tq_map[qid]["options_by_label"].values():
+                mods = opt["triage_cvss_impact"]["modified_metrics"]
+                self.assertNotIn("MPR", mods)
+                self.assertNotIn("MUI", mods)
+
+    def test_new_cross_tab_coherence_rules(self):
+        """TC-IDEA09-04: Cross-tab coherence rules COH-R01E/F, COH-R02B/C, COH-R03E/E-LOW/F, COH-R05C/D, COH-R07C."""
+        # COH-R01E (C:N) & COH-R07C (I:N) on Exposed Google API Key + active prod secret
+        gkey = self._vuln("Exposed Google API Key")
+        res_r01e = calculate_real_risk(
+            gkey["cvss_vector"],
+            [],
+            {"secrets_validity_privileges": "Credenziale Attiva di Produzione con Privilegi Elevati o Valida su Più Sistemi"},
+            vulnerability_id=self._vid(gkey),
+        )
+        w_r01e = {w["id"]: w for w in res_r01e["coherence_warnings"]}
+        self.assertIn("COH-R01E", w_r01e)
+        self.assertIn("COH-R07C", w_r01e)
+        self.assertFalse(w_r01e["COH-R01E"]["reduces_risk_warning"])
+        self.assertFalse(w_r01e["COH-R07C"]["reduces_risk_warning"])
+
+        # COH-R01F (C:L)
+        res_r01f = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N",
+            [],
+            {"idor_blast_radius": "Cross-Tenant con Dati Personali o Finanziari di Massa"},
+            triage_family="idor",
+        )
+        self.assertIn("COH-R01F", [w["id"] for w in res_r01f["coherence_warnings"]])
+
+        # COH-R02B (C:H modified) & COH-R02C (I:H modified) with reduces_risk_warning=True
+        res_r02 = calculate_real_risk(
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+            [],
+            {"rce_post_exploitation_reach": "Worker Effimero Isolato senza Segreti, Dati Persistenti né Rete Interna"},
+            catalog_vector_str="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+            triage_family="rce",
+        )
+        w_r02 = {w["id"]: w for w in res_r02["coherence_warnings"]}
+        self.assertIn("COH-R02B", w_r02)
+        self.assertIn("COH-R02C", w_r02)
+        self.assertTrue(w_r02["COH-R02B"]["reduces_risk_warning"])
+        self.assertTrue(w_r02["COH-R02C"]["reduces_risk_warning"])
+
+        # COH-R03E (PR:H), COH-R03E-LOW (PR:L), COH-R05C (AV:L), COH-R05D (AV:A) on secrets_exposure_point Aggravante
+        pub_opt = "Artefatto Pubblico o Distribuito a Terzi (Repository Pubblico, App Client, Bundle, Firmware)"
+        res_r03e = calculate_real_risk(
+            "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:N/A:N",
+            [],
+            {"secrets_exposure_point": pub_opt},
+            triage_family="secrets_storage",
+        )
+        ids_r03e = {w["id"] for w in res_r03e["coherence_warnings"]}
+        self.assertIn("COH-R03E", ids_r03e)
+        self.assertIn("COH-R05C", ids_r03e)
+
+        res_r03e_low = calculate_real_risk(
+            "CVSS:3.1/AV:A/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N",
+            [],
+            {"secrets_exposure_point": pub_opt},
+            triage_family="secrets_storage",
+        )
+        ids_r03e_low = {w["id"] for w in res_r03e_low["coherence_warnings"]}
+        self.assertIn("COH-R03E-LOW", ids_r03e_low)
+        self.assertIn("COH-R05D", ids_r03e_low)
+
+        # COH-R03F (PR:N + restricted access) with reduces_risk_warning=True
+        hc = self._vuln("Hardcoded Secrets")
+        res_r03f = calculate_real_risk(
+            hc["cvss_vector"],
+            [],
+            {"secrets_exposure_point": "Accesso Ristretto a Pochi Utenti Autorizzati e Artefatto Non Distribuito"},
+            vulnerability_id=self._vid(hc),
+        )
+        w_r03f = {w["id"]: w for w in res_r03f["coherence_warnings"]}
+        self.assertIn("COH-R03F", w_r03f)
+        self.assertTrue(w_r03f["COH-R03F"]["reduces_risk_warning"])
+
+    def test_new_finding_contradiction_rules_f15_to_f17(self):
+        """TC-IDEA09-05: Finding-contradiction rules COH-F15, COH-F16, COH-F17 fire only on matching findings with reduces_risk_warning=True."""
+        # COH-F15: CSRF finding + explicit header/CORS -> fires; Cookie Without SameSite -> does not fire
+        csrf_rec = self._vuln("Cross-Site Request Forgery (CSRF)")
+        res_f15 = calculate_real_risk(
+            csrf_rec["cvss_vector"],
+            [],
+            {"csrf_credential_transport": "Header Esplicito (Bearer / Custom) o JSON con Preflight CORS Restrittivo"},
+            vulnerability_id=self._vid(csrf_rec),
+        )
+        w_f15 = {w["id"]: w for w in res_f15["coherence_warnings"]}
+        self.assertIn("COH-F15", w_f15)
+        self.assertTrue(w_f15["COH-F15"]["reduces_risk_warning"])
+
+        samesite_rec = self._vuln("Cookie Without SameSite Attribute")
+        res_f15_no = calculate_real_risk(
+            samesite_rec["cvss_vector"],
+            [],
+            {"csrf_credential_transport": "Header Esplicito (Bearer / Custom) o JSON con Preflight CORS Restrittivo"},
+            vulnerability_id=self._vid(samesite_rec),
+        )
+        self.assertNotIn("COH-F15", [w["id"] for w in res_f15_no["coherence_warnings"]])
+
+        # COH-F16: Resources related with other customers + intra-tenant metadata -> fires; generic IDOR -> does not fire
+        other_cust = self._vuln("Resources related with other customers")
+        res_f16 = calculate_real_risk(
+            other_cust["cvss_vector"],
+            [],
+            {"idor_blast_radius": "Solo Metadati Minori o Risorse Non Sensibili dello Stesso Perimetro"},
+            vulnerability_id=self._vid(other_cust),
+        )
+        w_f16 = {w["id"]: w for w in res_f16["coherence_warnings"]}
+        self.assertIn("COH-F16", w_f16)
+        self.assertTrue(w_f16["COH-F16"]["reduces_risk_warning"])
+
+        idor_rec = self._vuln("Insecure Direct Object Reference")
+        res_f16_no = calculate_real_risk(
+            idor_rec["cvss_vector"],
+            [],
+            {"idor_blast_radius": "Solo Metadati Minori o Risorse Non Sensibili dello Stesso Perimetro"},
+            vulnerability_id=self._vid(idor_rec),
+        )
+        self.assertNotIn("COH-F16", [w["id"] for w in res_f16_no["coherence_warnings"]])
+
+        # COH-F17: Reused Secrets / Production Data Leakage + revoked/test -> fires; Hardcoded Secrets -> does not fire
+        for title in ("Reused Secrets", "Production Data Leakage in Non-Production Environment"):
+            rec = self._vuln(title)
+            res_f17 = calculate_real_risk(
+                rec["cvss_vector"],
+                [],
+                {"secrets_validity_privileges": "Segreto Revocato / Ambiente di Test Isolato senza Dati Reali"},
+                vulnerability_id=self._vid(rec),
+            )
+            w_f17 = {w["id"]: w for w in res_f17["coherence_warnings"]}
+            self.assertIn("COH-F17", w_f17, title)
+            self.assertTrue(w_f17["COH-F17"]["reduces_risk_warning"], title)
+
+        hc = self._vuln("Hardcoded Secrets")
+        res_f17_no = calculate_real_risk(
+            hc["cvss_vector"],
+            [],
+            {"secrets_validity_privileges": "Segreto Revocato / Ambiente di Test Isolato senza Dati Reali"},
+            vulnerability_id=self._vid(hc),
+        )
+        self.assertNotIn("COH-F17", [w["id"] for w in res_f17_no["coherence_warnings"]])
+
 
 
 

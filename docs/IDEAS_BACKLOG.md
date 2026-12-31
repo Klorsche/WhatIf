@@ -38,14 +38,12 @@
 | `IDEA-04` | **Modalità Pentest — Condivisione Risultati Live per Ruolo** | `P2` | `M` | `IDEA-01`, `IDEA-14` | `Inbox` | `technical_triage_questions.json`, `Tab2TriageQuestions.vue`, `useReportGenerator.js` |
 | `IDEA-05` | **Modalità Pentest — Parser Minuta di Kick-off** | `P2` | `L` | `IDEA-02`, `IDEA-14` | `Inbox` | `engine.py`, `views.py`, `useTriageState.js`, `useTriageApi.js` |
 | `IDEA-06` | **Attack Chain Analyzer** (correlazione multi-issue — Fattore V Req. 20) | `P3` | `L` | `IDEA-03`, `IDEA-13` ✅ | `Inbox` | `backend/data/attack_chains.json`, `engine.py`, `Tab4SummaryReport.vue`, `useReportGenerator.js` |
+| `IDEA-22` | **Separazione Contesti di Triage Cloud-Based vs On-Premise** (Domande & Opzioni Tab 2) | `P2` | `M` | `IDEA-20` ✅ | `Inbox` | `backend/data/technical_triage_questions.json`, `engine.py`, `views.py`, `TriageHeader.vue`, `Tab2TriageQuestions.vue`, `useTriageState.js`, `tests.py` |
+| `IDEA-23` | **Ricalibrazione `UI:R` nella Matrice Priority Req. 20 (Passiva vs Attiva)** | `P1` | `L` | `IDEA-13` ✅, `IDEA-16` ✅ | `Inbox` | `backend/api/engine.py`, `backend/data/priority_sla_matrix.json`, `backend/data/cvss_submetrics.json`, `backend/api/views.py`, `frontend/src/composables/useTriageState.js`, `backend/api/tests.py` |
 
 ### Blocco B — Miglioramenti Rapidi & Debito Tecnico (Attivi)
 
-| ID | Titolo | Priorità | Corsia | Dipende da | Stato | File probabili |
-|---|---|---|---|---|---|---|
-| `IDEA-09` | **Espansione Famiglie Domande Triage (Tab 2)**: CSRF, IDOR, RCE, TLS, Secrets | `P2` | `S` | `IDEA-20` ✅ | `Inbox` | `backend/data/technical_triage_questions.json`, `backend/data/coherence_rules.json`, `tests.py` |
-
-*(Idee già `Validata`: `IDEA-07`, `IDEA-08`, `IDEA-10`, `IDEA-11`, `IDEA-12`, `IDEA-13`, `IDEA-15`, `IDEA-16`, `IDEA-18`, `IDEA-19`, `IDEA-20`, `IDEA-21` → archiviate in [`docs/archive/IDEAS_DONE.md`](./archive/IDEAS_DONE.md).)*
+*(Nessuna idea attiva in Blocco B al momento; idee già `Validata`: `IDEA-07`, `IDEA-08`, `IDEA-09`, `IDEA-10`, `IDEA-11`, `IDEA-12`, `IDEA-13`, `IDEA-15`, `IDEA-16`, `IDEA-18`, `IDEA-19`, `IDEA-20`, `IDEA-21` → archiviate in [`docs/archive/IDEAS_DONE.md`](./archive/IDEAS_DONE.md).)*
 
 ---
 
@@ -161,16 +159,37 @@
 
 ---
 
-### Blocco B — Quick Wins & Debito Tecnico Attivi (Dettaglio Sintetico)
+### `IDEA-22` — Separazione Contesti di Triage Cloud-Based vs On-Premise (Domande & Opzioni Tab 2)
+- **Origine**: Indicazione Product Owner (31/12/2026) al termine dello sviluppo di `IDEA-09`.
+- **Obiettivo**: Separare in modo pulito e data-driven le domande e le opzioni di risposta in **`2. Domande Triage Ingegneria`** in base al contesto infrastrutturale dell'asset (**Cloud-Based** vs **On-Premise**, più eventuale modalità *Ibrido / Non specificato*):
+  - **Visibilità e pertinenza a livello di domanda**: nascondere o marcare fuori contesto domande esclusivamente Cloud su asset On-Premise (es. `ssrf_imds_access`, `cloud_public_block`, `cloud_encryption`) e, viceversa, mostrare domande mirate On-Premise dove rilevante.
+  - **Separazione a livello di singole opzioni di risposta**: evitare opzioni "ibride" o ridondanti nella stessa domanda (es. in `rce_post_exploitation_reach`, `rce_runtime_confinement`, `ssrf_network_egress`, `secrets_exposure_point` separare esplicitamente varianti *Cloud: ruoli IAM / IMDS / container / bucket / KMS* vs *On-Premise: credenziali di sistema / Active Directory / LAN / host fisico o VM*).
+  - **Estendibilità data-driven & integrazione con `IDEA-02`**: introdurre un attributo dichiarativo (es. `deployment_contexts: ["cloud", "on_premise"]`) in `technical_triage_questions.json` (su domande e/o singole opzioni) valutato dal motore di pertinenza (`IDEA-20`) e alimentabile in futuro direttamente dal **System Mapping** di `IDEA-02`.
+- **Domande aperte prima dello sviluppo**:
+  - Oltre a **Cloud-Based** e **On-Premise**, serve anche un valore esplicito **Ibrido / Non specificato** (default che mostra tutto per non nascondere nulla quando il contesto non è ancora noto)?
+  - Il filtro di contesto infrastrutturale deve applicarsi solo alle domande/opzioni di Tab 2 oppure filtrare anche eventuali contromisure di Tab 3 specifiche per ambiente?
+  - In caso di opzione filtrata perché appartenente all'altro contesto, preferisci nasconderla completamente dalla tendina o mostrarla in fondo disabilitata/etichettata?
+- **Criterio di verifica sul campo**: Eseguire il triage di 1 *SSRF* e 1 *OS Command Injection (RCE)* prima in contesto **Cloud-Based** e poi **On-Premise**, verificando che su On-Premise spariscano i riferimenti a IMDS/IAM/KMS sostituiti da opzioni coerenti con reti/host tradizionali, senza impattare score o regole di coerenza esistenti.
 
-- **`IDEA-09` — Espansione Famiglie Tab 2**: aggiungere famiglie dedicate in `technical_triage_questions.json` per *CSRF / Session Cookies*, *IDOR / Broken Access Control*, *Command Injection / RCE*, *TLS & Cryptography* e *Secrets / Data Storage* (allineate alle regole di pertinenza `IDEA-20` e coerenza `IDEA-19`/`IDEA-21`).
+---
+
+### `IDEA-23` — Ricalibrazione `UI:R` nella Matrice Priority Req. 20 (Interazione Passiva vs Attiva)
+- **Origine**: Indicazione Product Owner (31/12/2026) durante la verifica sul campo di `IDEA-09` (Opzione B scelta sul trattamento di `UI:R` in `compute_priority()`).
+- **Obiettivo**: Superare il blocco indistinto di `UI:R` → `P4 - High` (90 giorni) in `compute_priority()`, distinguendo la natura dell'interazione utente richiesta tramite le **submetriche Fastweb di `UI:R`** già presenti in **`1. Profilazione & CVSS`** (`cvss_submetrics.json`):
+  - **Interazione Passiva / Ordinaria** (es. aprire una pagina di lavoro, un ticket o una dashboard che contiene uno *Stored XSS*, senza necessità di phishing): non blocca la vulnerabilità a `P4 - High`, consentendo di mantenere `P1 - Emergency` / `P2 - Urgent` (o `P3 - Critical` secondo la policy concordata) quando l'impatto è critico e l'asset è esposto pubblicamente senza autenticazione.
+  - **Interazione Attiva / Ingegneria Sociale** (es. cliccare un link malevolo per *Reflected XSS* o subire un *CSRF*): mantiene l'attenuazione verso `P3 - Critical` (30 gg) o `P4 - High` (90 gg) in base al livello di complessità dell'ingegneria sociale.
+  - **Trasparenza nel motore e nel Verbale**: il payload API e `priority_sla_matrix.json` ricevono in modo data-driven la classificazione della submetrica `UI:R` scelta in Tab 1 (con comportamento deterministico e sicuro in assenza di submetrica esplicita) e motivano la scelta nel `rationale` della Priority.
+- **Domande aperte prima dello sviluppo**:
+  - Per le submetriche di **UI:R Passiva** (es. *Stored XSS* / visita ordinaria di una pagina), preferisci che su asset corporate pubblico senza auth resti **`P1 - Emergency` (7 gg)** oppure scenda di 1 gradino a **`P2 - Urgent` (15 gg)** / **`P3 - Critical` (30 gg)**?
+  - Per le submetriche di **UI:R Attiva** (phishing / clic esplicito), preferisci mantenerle a **`P4 - High` (90 gg)** oppure portarle a **`P3 - Critical` (30 gg)**?
+  - Quale deve essere il fallback conservativo quando `UI:R` arriva da catalogo senza una submetrica Fastweb esplicitamente selezionata dall'analista?
+- **Criterio di verifica sul campo**: Confrontare uno *Stored XSS* su portale corporate esposto (`UI:R` passiva) con un *Reflected XSS* / *Clickjacking* (`UI:R` attiva) e verificare che le Priority/SLA risultanti siano coerenti con la percezione 2LoD, con **Gate indipendente `08-security-architect`** verde su tutti i casi borderline (incluso *DOM XSS* e floor ACN L. 90/2024).
 
 ---
 
 ## Proposta di Sequenza Ordinata (Roadmap in 5 Onde con Verifica sul Campo)
 
-1. **Onda 0 — Quick Win Residua (basso rischio, subito eseguibile)** *(Fondazione `IDEA-11` + Ricalibrazione `IDEA-21` completate ✅)*:
-   - `IDEA-09` (Corsia `S` — espansione famiglie Tab 2: CSRF, IDOR, RCE, TLS, Secrets) per valorizzare subito il motore di pertinenza validato con `IDEA-20`.
+1. **Onda 0 — Completata ✅** (`IDEA-09`, `IDEA-11`, `IDEA-21` validate e archiviate).
 2. **Onda 1 — Cuore Operativo & Spiegabilità del Rischio (`P1`, dipendenze già validate)**:
    - `IDEA-14` (Corsia `M` — Selettore Scenario Operativo *Fonte Esterna/Destrutturata* vs *Pentest Strutturato*, con aggancio automatico al Fattore IV Req. 20);
    - `IDEA-01` (Corsia `L` — Impatto Tecnico, Indice di Probabilità e Priority Raffinata Req. 20, con Gate `08 Security Architect`) → verifica sul campo su casi reali (1 Bug Bounty/Responsible Disclosure e 1 Pentest).
