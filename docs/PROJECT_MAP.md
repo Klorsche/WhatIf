@@ -39,6 +39,6 @@
 
 ## Regole Anti-Spreco Token per gli Agenti
 
-1. **Mai leggere per intero** file > 30 KB (`engine.py`, `tests.py`, `App.vue`, `cvss_submetrics.json`, `sn_vul_app_vul_entry_cleaned.json`, `QA_TEST_LIST.md`): usa sempre grep/ricerca mirata e leggi solo le righe necessarie.
+1. **Mai leggere per intero** file > 30 KB (`engine.py`, `tests.py`, `useTriageState.js`, `cvss_submetrics.json`, `sn_vul_app_vul_entry_cleaned.json`, `QA_TEST_LIST.md`): usa sempre grep/ricerca mirata e leggi solo le righe necessarie.
 2. **Leggi `docs/IDEAS_BACKLOG.md` solo per la scheda `IDEA-XX` richiesta**, non l'intero documento.
 3. **Zero duplicazioni JSON**: i dati vivono solo in `backend/data/`; nessun ID contromisura hardcoded in `engine.py`.

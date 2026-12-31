@@ -19,6 +19,8 @@
 | `IDEA-18` | **UI Priority-First, Linguaggio Parlante PM & Note AVIT**: rimozione sigle Environmental in primo piano, associazione 1:1 Esempi→Label Fastweb, allineamento VPN Corporate (`AV:A`) | `P1` | `Validata` |
 | `IDEA-19` | **Controllo di Coerenza Cross-Tab (Tab 1 ↔ Tab 2 ↔ Tab 3) & Giustificazione Analista**: alert non bloccanti, salto rapido al Tab, 6 motivazioni (+ Action Item / Altro), tracciamento Verbale & Note AVIT | `P1` | `Validata` |
 | `IDEA-20` | **Pertinenza Autorevole Tab 2 & Tab 3 vs Security Issue**: separazione "Vere Incoerenze" vs "Fuori Contesto" (`G1..G11`) + 21 regole *Contraddizione col Finding* (`COH-F01..F14`) | `P1` | `Validata` |
+| `IDEA-11` | **Refactor Modulare di `App.vue`**: shell snella (~100 righe), componenti dedicati per Header e Tab 1..4, composables (`useTriageState`, `useTriageApi`, `useCoherence`, `useReportGenerator`) e helper puri | `P2` | `Validata` |
+| `IDEA-21` | **Ricalibrazione Modello di Rischio, Coerenza Cross-Tab & Catalogo** (Audit Security Architect: `COH-R03C/D`, `COH-R01C/D`, `COH-F02E`, split cookie `HttpOnly` vs `Secure/SameSite`, `intrinsic_ac`, `UI:R` su 4 record) | `P1` | `Validata` |
 
 ---
 
@@ -108,3 +110,21 @@
   3. **Coerenza Estesa & Contraddizioni col Finding**: aggiunta `COH-R21` (`AV:L/P` ↔ `Reverse Proxy`), estesa `COH-R08` a tutti gli 8 controlli `required_av`, introdotte **21 regole data-driven `finding_contradiction` (`COH-F01..F14`)** su **69 Security Issue distinte** (HttpOnly / Token-Based Refresh Token, Missing MFA / Admin MFA / MFA Brute-Forcing inversa, No Logging / Local Log / SIEM, Account Lockout / Rate Limit, WAF Bypass / Reverse Proxy, CSP / Security Headers, NACL / Firewall / Egress / Segregation, Hardening, TLS / PFS / mTLS / OCSP / HSTS, Unencrypted Storage, JWT / Signature / SRI / Firmware / DNSSEC, Insecure AWS IMDS, Self-Registration, PAM vs Root / Default / Hardcoded Secrets).
   4. **Frontend UI, Verbale Markdown & Note AVIT (`PO #1..#4`)**: consumo Single Source of Truth dal Backend (`vulnerability_id` sempre inviato), collasso domande fuori contesto dietro toggle espandibile (`Mostra anche domande fuori contesto (N)`), Opzione A su `IDEA-15` (nessuna auto-attivazione su coppie fuori contesto), badge neutri (`Fuori contesto · 0.0 impatto` / `Presente sull'asset · Non mitigante (0.0)`), sezioni neutre segregate in Tab 4 / Verbale / Note AVIT e scope dedicato `Contraddizione col Finding`.
 - **Validazione**: Audit offline deterministico completo su **284/284 record scorable (`G11`)**, **Gate indipendente `08-security-architect` `VALIDATO`** (con ricalibrazioni `D1..D4` e hardening `O1..O5`), **97/97 test backend Django VERDI** (`TC-PERT-01..11`, `TC-UI-13`), build Vite verde (`298 modules`) e **10/10 casi E2E superati nel browser integrato** (30/12/2026).
+
+---
+
+### `IDEA-11` — Refactor Modulare di `App.vue` (Componenti per Tab, Composables & Helper Puri)
+- **Commit / Verifica**: `fb5f057` (31/12/2026) — Refactor 100% behavior-preserving validato su build Vite produzione, suite Django e flussi UI Tab 1..4.
+- **Cosa è stato realizzato**:
+  1. **Shell `App.vue` ridotta a ~100 righe**: puro layout e orchestrazione dei tab, eliminando il monolite da 120 KB.
+  2. **Componenti UI isolati** (`frontend/src/components/`): `TriageHeader.vue`, `Tab1CvssProfile.vue`, `Tab2TriageQuestions.vue`, `Tab3Countermeasures.vue`, `Tab4SummaryReport.vue` (affiancati a `CoherenceWarningBox.vue`).
+  3. **Composables & Utilities** (`frontend/src/composables/`, `frontend/src/utils/`): `useTriageState.js`, `useTriageApi.js` (debounce `120 ms`), `useCoherence.js`, `useReportGenerator.js` (Verbale Markdown e Note AVIT) e `triageFormatters.js`.
+
+---
+
+### `IDEA-21` — Ricalibrazione Modello di Rischio, Coerenza Cross-Tab & Catalogo (Audit Security Architect)
+- **Commit / Verifica**: `fb5f057` (31/12/2026) — Suite test Django estesa e verde, build Vite OK e chiarimento etichette Priority/SLA in UI.
+- **Cosa è stato realizzato**:
+  1. **Coerenza Cross-Tab (`coherence_rules.json`)**: aggiunte `COH-R03C` (`PR:N ↔ Area Riservata`, `reduces_risk_warning: true`), `COH-R03D` (`PR:N ↔ Richiede Autenticazione Standard`), `COH-R01C` (`C:N/L ↔ xss_cookie_flags LocalStorage/senza HttpOnly`), `COH-R01D` (`C:N/L ↔ cloud_encryption Nessuna Cifratura`), `COH-F02E` (double counting `Missing MFA / CWE-308 ↔ Nessun MFA`); estesa `COH-R09A` con `CTRL-HARDENING`; allineata `COH-F01` alla nuova label `"HttpOnly Attivo (Sessione protetta da lettura JS)"`.
+  2. **Domande Triage & Tassonomia (`technical_triage_questions.json`, `cvss_submetrics.json`)**: `xss_cookie_flags` focalizzata su `HttpOnly / LocalStorage` (nuova opzione neutra `0.0`, `"html injection"` escluso, guidance `fetch()`/`XHR`); nuova domanda separata `auth_cookie_transport_samesite` in `auth_session` per `Secure` e `SameSite` (esclusa su XSS/SQLi/SSRF); `cloud_encryption[Nessuna Cifratura]` cambiata da `MC:H` a `CR:H` (inerte su `C:N`, aggiornate le 3 voci `C:H` in `cvss_submetrics.json`).
+  3. **Motore, Catalogo ServiceNow & UI (`engine.py`, `sn_vul_app_vul_entry_cleaned.json`)**: `intrinsic_ac = base_metrics["AC"]` in `compute_priority()`; correzione `UI:N → UI:R` (e `cvss_base_score` ricalcolato con `CVSS3`) sui 4 record `DOM Based Cross-Site Scripting`, `CORS Configuration`, `Insecure Cross-Domain Policy`, `Overly Permissive Flash Cross-domain Policy`; banner informativo non bloccante per vettori `0.0` non profilati in `Tab1CvssProfile.vue` e `Tab4SummaryReport.vue`.
